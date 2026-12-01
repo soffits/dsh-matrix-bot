@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- The `matrix_send` description the model reads no longer names the harness, so it reads the same on any harness.
+
 ## 0.3.1
 
 - The shared helpers now come from `@soffits/dsh-plugin-sdk` (its `/channel` part), which replaced `@soffits/dsh-channel-core`; nothing else changed.

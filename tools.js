@@ -32,7 +32,7 @@ export const SEND_SCHEMA = {
 export function createSendTool(getService) {
   return {
     name: 'matrix_send',
-    description: 'Send a message, files or a reaction into a Matrix room of the DSH Matrix bot, addressed by its room id. Not for answering in the room this session is bound to: the final answer of the turn is delivered there by itself, so text-only sends into that room are refused. Use it to reach another room, to send files, or to react to a message. The message is also recorded in the session bound to that room; no turn is started.',
+    description: 'Send a message, files or a reaction into a Matrix room of the Matrix bot, addressed by its room id. Not for answering in the room this session is bound to: the final answer of the turn is delivered there by itself, so text-only sends into that room are refused. Use it to reach another room, to send files, or to react to a message. The message is also recorded in the session bound to that room; no turn is started.',
     parameters: SEND_SCHEMA,
     output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
     async execute(args, exec) {
