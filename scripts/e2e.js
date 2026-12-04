@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * End-to-end run against a throwaway local homeserver (Tuwunel): the real
- * bot, a fake DSH Host, and a second encrypted client playing the person.
- * Everything lives in a temporary directory that is removed at the end.
- *
- * TUWUNEL names the server binary; without it the pinned release is
- * downloaded into `.e2e/` first.
- */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createReadStream, createWriteStream } from 'node:fs'
@@ -40,7 +32,6 @@ const log = (line) => process.stdout.write(`e2e: ${line}\n`)
 let server
 const bridges = []
 
-/** @returns a free local port. */
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = createServer()
@@ -52,7 +43,6 @@ function freePort() {
   })
 }
 
-/** @returns the server binary, downloaded when TUWUNEL is not set. */
 async function tuwunel() {
   if (process.env.TUWUNEL) return process.env.TUWUNEL
   const path = join(root, '.e2e', 'tuwunel')
@@ -60,7 +50,6 @@ async function tuwunel() {
     await access(path)
     return path
   } catch {
-    // Download it.
   }
   await mkdir(dirname(path), { recursive: true })
   const url = `https://github.com/matrix-construct/tuwunel/releases/download/${TUWUNEL_RELEASE}/${TUWUNEL_ASSET}`
@@ -75,7 +64,6 @@ async function tuwunel() {
   return path
 }
 
-/** Start the homeserver. @returns its base URL. */
 async function startServer() {
   const port = await freePort()
   const config = join(work, 'tuwunel.toml')
@@ -103,7 +91,6 @@ async function startServer() {
     try {
       if ((await fetch(`${base}/_matrix/client/versions`)).ok) return base
     } catch {
-      // Not up yet.
     }
     if (server.exitCode !== null) throw new Error(`the homeserver quit: ${errors}`)
     await settle(200)
@@ -111,7 +98,6 @@ async function startServer() {
   throw new Error(`the homeserver did not start: ${errors}`)
 }
 
-/** Register an account with the registration token. @returns `{ userId, accessToken, deviceId }`. */
 async function register(base, username, password) {
   const call = (body) => fetch(`${base}/_matrix/client/v3/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const first = await (await call({ username, password, inhibit_login: true })).json()
@@ -119,13 +105,11 @@ async function register(base, username, password) {
   if (!done.ok) throw new Error(`register ${username}: ${done.status} ${await done.text()}`)
 }
 
-/** An encrypted client for the person, logged in with a password. */
 async function personClient(base, username, password) {
   const response = await fetch(`${base}/_matrix/client/v3/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'm.login.password', identifier: { type: 'm.id.user', user: username }, password }) })
   const login = await response.json()
   const dir = join(work, `client-${username}`)
   const client = new MatrixClient(base, login.access_token, new SimpleFsStorageProvider(join(dir, 'sync.json')), new RustSdkCryptoStorageProvider(join(dir, 'crypto'), StoreType.Sqlite))
-  // Short long-polls, so the client is idle soon after it stops.
   client.syncingTimeout = 1000
   const timeline = []
   client.on('room.event', (roomId, event) => timeline.push({ roomId, event }))
@@ -134,7 +118,6 @@ async function personClient(base, username, password) {
   return { client, timeline, userId: login.user_id, calls: trackCalls(client.crypto.engine.machine) }
 }
 
-/** Start the real bot on a fake DSH Host. */
 function startBot(base, botId, passwordFile, person) {
   const host = makeHost({ config: { homeserver: base, userId: botId, passwordFile, allowedUsers: [{ userId: person, name: 'Tester' }], displayName: 'E2E Bot', cwd: work } })
   createBridge(host.ctx, host.config, connect)
@@ -142,7 +125,6 @@ function startBot(base, botId, passwordFile, person) {
   return host
 }
 
-/** Run one turn of the session that took the newest prompt, answering `answer`. */
 function answerLatest(host, turn, answer) {
   const { sessionId, requestId } = host.prompts.at(-1)
   host.sessionEvent(sessionId, 'turn/start', { turn })
@@ -151,7 +133,6 @@ function answerLatest(host, turn, answer) {
   host.sessionEvent(sessionId, 'turn/end', { turn, reason: { kind: 'completed' } })
 }
 
-/** @returns the decrypted message events the bot sent into a room, as the person saw them. */
 function botMessages(person, roomId, botId) {
   return person.timeline.filter((entry) => entry.roomId === roomId && entry.event?.sender === botId && entry.event.type === 'm.room.message').map((entry) => entry.event)
 }
@@ -171,7 +152,6 @@ try {
   await until(() => host.logs.some(([, line]) => /^running as/u.test(line)), 'the bot to run', 3000)
   log(host.logs.find(([, line]) => /^running as/u.test(line))[1])
 
-  // Encryption was set up once: cross-signing, a recovery key on disk, a key backup.
   const recoveryKeyFile = join(process.env.DSH_HOME, 'matrix', 'recovery-key')
   assert.equal((await stat(recoveryKeyFile)).mode & 0o777, 0o600)
   assert.equal((await stat(join(process.env.DSH_HOME, 'matrix', 'account', 'session.json'))).mode & 0o777, 0o600)
@@ -182,7 +162,6 @@ try {
   assert.ok(botDevice.signatures[botId][selfSigning], 'the bot device is cross-signed')
   log('cross-signing, recovery key and device signature in place')
 
-  // The person opens an encrypted direct chat with the bot.
   const dm = await person.client.createRoom({ invite: [botId], is_direct: true, preset: 'trusted_private_chat', initial_state: [{ type: 'm.room.encryption', state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }] })
   await until(() => person.timeline.some((entry) => entry.roomId === dm && entry.event?.type === 'm.room.pinned_events'), 'the welcome in the direct chat', 3000)
   const invites = await person.client.doRequest('GET', '/_matrix/client/v3/sync', { timeout: 0, filter: JSON.stringify({ room: { timeline: { limit: 0 } } }) })
@@ -193,7 +172,6 @@ try {
   assert.deepEqual(child.via, [SERVER])
   log(`Space ${spaceId} made, direct chat linked as its lobby`)
 
-  // A message reaches the session, and the answer comes back encrypted.
   await person.client.sendMessage(dm, { msgtype: 'm.text', body: 'hello from the e2e test' })
   await until(() => host.prompts.length === 1, 'the prompt', 3000)
   assert.equal(host.prompts[0].content[0].text, 'hello from the e2e test')
@@ -204,7 +182,6 @@ try {
   assert.ok(person.timeline.some((entry) => entry.raw?.event_id === answer.event_id && entry.raw.type === 'm.room.encrypted'), 'the answer was encrypted on the wire')
   log('message in, encrypted answer out')
 
-  // A new room the person makes in their Space starts a new session.
   const room = await person.client.createRoom({
     name: 'Second topic',
     room_version: '10',
@@ -225,7 +202,6 @@ try {
   assert.notEqual(host.prompts[1].sessionId, host.prompts[0].sessionId)
   log('a room added to the Space got its own session')
 
-  // An approval asked in the room is answered with a reaction.
   const { sessionId, requestId } = host.prompts[0]
   host.sessionEvent(sessionId, 'turn/start', { turn: 2 })
   host.sessionEvent(sessionId, 'user/message', { source: { kind: 'user', rpcId: requestId } })
@@ -238,7 +214,6 @@ try {
   host.sessionEvent(sessionId, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   log('approval answered with a reaction')
 
-  // After a restart the bot keeps its device and still reads encrypted messages.
   const deviceId = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'account', 'session.json'), 'utf8')).deviceId
   host.dispose()
   await settle(500)
@@ -249,7 +224,6 @@ try {
   await until(() => host.prompts.some((prompt) => prompt.content[0].text === 'after the restart'), 'the prompt after the restart', 3000)
   log('restart kept the device and decryption')
 
-  // With its data lost, the bot logs in on a new device and verifies it with the recovery key.
   host.dispose()
   await settle(500)
   await rm(join(process.env.DSH_HOME, 'matrix', 'account'), { recursive: true })
@@ -276,6 +250,5 @@ try {
   server?.kill('SIGTERM')
   await settle(300)
   await rm(work, { recursive: true, force: true })
-  // The SDKs keep timers alive.
   setTimeout(() => process.exit(process.exitCode ?? 0), 200).unref()
 }

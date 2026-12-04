@@ -1,29 +1,21 @@
-/**
- * Session controls from a room: model, reasoning effort, access mode and
- * context use, picked from numbered lists.
- */
 import { defaultModelOf, effortChoices, effortName, findModel, modelName, pickedSelection, selectSessionModel, sessionModelOf } from '@soffits/dsh-plugin-sdk/channel'
 import { currentPermission, permissionOptions, setPermission } from './sessions.js'
 
-/** @returns `n` as a 1-based list index into `items`, or undefined. */
 export function pick(items, value) {
   const number = Number(value)
   return Number.isSafeInteger(number) && number >= 1 && number <= items.length ? items[number - 1] : undefined
 }
 
-/** The room's session id, or undefined. */
 export function sessionOf(bridge, roomId) {
   const id = bridge.store().room(roomId)?.sessionId
   return typeof id === 'string' ? id : undefined
 }
 
-/** The room session's live agent when it is loaded, or undefined. */
 export function liveAgent(bridge, roomId) {
   const sessionId = sessionOf(bridge, roomId)
   return sessionId === undefined ? undefined : bridge.ctx.get('agents')?.get(sessionId)
 }
 
-/** @returns a compact token count, such as 1M or 12.3k. */
 function formatTokens(value) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '?'
   if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`
@@ -31,13 +23,11 @@ function formatTokens(value) {
   return String(value)
 }
 
-/** @returns context use, such as "16.8k of 1M" or "16.8k used". */
 function contextLabel({ used, windowSize }) {
   if (used === undefined) return windowSize === undefined ? 'unknown' : `${formatTokens(windowSize)} window`
   return windowSize === undefined ? `${formatTokens(used)} used` : `${formatTokens(used)} of ${formatTokens(windowSize)}`
 }
 
-/** Model, effort and access mode of a room's session. */
 async function controls(bridge, roomId) {
   const catalog = await bridge.modelCatalog.load()
   const sessionId = sessionOf(bridge, roomId)
@@ -48,7 +38,6 @@ async function controls(bridge, roomId) {
   return { catalog, current, mode, modeName }
 }
 
-/** Context window and last request size of a room's session. */
 async function contextUse(bridge, roomId, current) {
   let windowSize
   try {
@@ -57,7 +46,6 @@ async function contextUse(bridge, roomId, current) {
     const info = current === undefined || resolve === undefined ? undefined : await resolve.call(llm, current.provider, current.model)
     windowSize = info?.context?.contextWindow
   } catch {
-    // Unknown.
   }
   if (windowSize === undefined) {
     const catalog = await bridge.modelCatalog.load()
@@ -75,13 +63,11 @@ async function contextUse(bridge, roomId, current) {
         break
       }
     } catch {
-      // Unknown.
     }
   }
   return { windowSize, used }
 }
 
-/** Switch the room's session to a model, and remember it for /new; the default for new sessions stays. */
 async function selectModel(bridge, roomId, selection) {
   const store = bridge.store()
   store.data.picks[roomId] = selection
@@ -89,7 +75,6 @@ async function selectModel(bridge, roomId, selection) {
   await selectSessionModel(bridge.ctx, await bridge.ensureAgent(roomId, { claim: true }), selection)
 }
 
-/** Handlers of the control commands, merged into the command table. */
 export const CONTROL_HANDLERS = {
   async menu(bridge, { roomId }) {
     const { catalog, current, modeName } = await controls(bridge, roomId)
@@ -204,5 +189,4 @@ export const CONTROL_HANDLERS = {
       `Access: ${modeName}`,
     ].join('\n'))
   },
-
 }

@@ -205,7 +205,6 @@ test('a stored login is reused for the account as configured, so a restart makes
     return new Response(JSON.stringify({ user_id: '@bot:hs.example', device_id: 'DEVICE1', access_token: 'made-up-token' }), { status: 200 })
   }
   try {
-    // A localpart is a valid login name; the server answers with the full user id.
     const options = { dir, homeserver: 'https://hs.example', userId: 'bot', passwordFile, deviceName: 'DSH', renew: false, info: () => {} }
     const first = await loadLogin(options)
     const second = await loadLogin(options)
@@ -213,7 +212,6 @@ test('a stored login is reused for the account as configured, so a restart makes
     assert.equal(second.deviceId, first.deviceId)
     assert.equal(requests[0].init.redirect, 'error')
     assert.equal((await stat(join(dir, 'session.json'))).mode & 0o777, 0o600)
-    // A renewed login asks for the same device.
     await loadLogin({ ...options, renew: true })
     assert.equal(requests[1].body.device_id, 'DEVICE1')
   } finally {
@@ -246,7 +244,6 @@ test('a send the server rate limits waits the time it asks and goes out; other e
   assert.deepEqual(waits, [4000, 4000])
   await assert.rejects(whileRateLimited(async () => { throw Object.assign(new Error('forbidden'), { statusCode: 403 }) }, { sleep }), /forbidden/u)
   assert.equal(waits.length, 2)
-  // A stopping connection gives up instead of waiting.
   await assert.rejects(whileRateLimited(async () => { throw limited }, { sleep, stopped: () => true }), /Too Many/u)
   assert.equal(waits.length, 2)
 })
@@ -254,7 +251,6 @@ test('a send the server rate limits waits the time it asks and goes out; other e
 test('a new identity never overwrites a recovery key file it cannot use, and reuses one that opens the account', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'identity-'))
   const recoveryKeyFile = join(dir, 'recovery-key')
-  /** A bot account with no cross-signing keys, its account data in memory. */
   const account = () => {
     const data = new Map()
     const identities = []
@@ -279,12 +275,10 @@ test('a new identity never overwrites a recovery key file it cannot use, and reu
   const key = (await readFile(recoveryKeyFile, 'utf8')).trim()
   assert.deepEqual(first.identities, [key])
 
-  // Setup that stopped before the identity was made: the key on disk opens the account and is used.
   first.identities.length = 0
   assert.equal((await bootstrapEncryption(first.client, options)).verified, true)
   assert.deepEqual(first.identities, [key])
 
-  // Another account: the key on disk is not its own and stays as it is.
   const second = account()
   const result = await bootstrapEncryption(second.client, options)
   assert.equal(result.verified, false)

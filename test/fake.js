@@ -1,21 +1,10 @@
-/**
- * A fake DSH Host and a fake Matrix connection for the bridge tests. This
- * file has no tests of its own.
- */
 import { randomUUID } from 'node:crypto'
 import { followupThroughGate, makeAgentModel, makeTitleService } from '@soffits/dsh-plugin-sdk/channel/testing'
 
-/** Wait until queued promise work has run. */
 export function settle(ms = 30) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/**
- * Wait until a condition holds, failing after a while.
- * @param check - returns true when done.
- * @param what - description for the failure.
- * @param attempts - checks, 10 ms apart, before giving up.
- */
 export async function until(check, what = 'condition', attempts = 200) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (check()) return
@@ -24,17 +13,11 @@ export async function until(check, what = 'condition', attempts = 200) {
   throw new Error(`timed out waiting for ${what}`)
 }
 
-/** The bot's and the tester's made-up Matrix ids. */
 export const BOT = '@bot:hs.example'
 export const TESTER = '@tester:hs.example'
 export const OTHER = '@other:hs.example'
 export const STRANGER = '@stranger:elsewhere.example'
 
-/**
- * Fake Matrix connection: rooms, state and events in memory; what the bot
- * sends is recorded.
- * @returns `{ matrix, connect, sent, state, created, joined, left, receipts, typing, redactions, deliver, message, invite }`.
- */
 export function makeMatrix() {
   const sent = []
   const state = new Map()
@@ -134,7 +117,6 @@ export function makeMatrix() {
     },
   }
 
-  /** Hand an event to the bot as if it came in a sync. @returns the event id. */
   async function deliver(roomId, event) {
     const full = { event_id: `$in${next++}`, room_id: roomId, sender: TESTER, origin_server_ts: Date.now(), ...event }
     events.set(full.event_id, full)
@@ -142,12 +124,10 @@ export function makeMatrix() {
     return full.event_id
   }
 
-  /** A text message from someone (the tester by default). */
   function message(roomId, body, { sender = TESTER, extra = {} } = {}) {
     return deliver(roomId, { type: 'm.room.message', sender, content: { msgtype: 'm.text', body, ...extra } })
   }
 
-  /** An invite to a room (a Space when `space`), as the bot sees it. */
   async function invite(roomId, sender = TESTER, { space = false, direct = false, powerLevels } = {}) {
     setState(roomId, 'm.room.create', '', space ? { type: 'm.space' } : {})
     if (powerLevels !== undefined) setState(roomId, 'm.room.power_levels', '', powerLevels)
@@ -176,13 +156,6 @@ export function makeMatrix() {
   }
 }
 
-/**
- * Fake agent with an inbox, a session log and the methods the bridge calls.
- * Queued messages pass the `agent/pre-step` gate as in DSH.
- * @param sessionId - session id.
- * @param cwd - working directory.
- * @param hostPreSteps - the host-wide `agent/pre-step` handlers registered now.
- */
 export function makeAgent(sessionId, cwd, hostPreSteps = () => []) {
   const events = []
   const handlers = new Map()
@@ -236,11 +209,6 @@ export function makeAgent(sessionId, cwd, hostPreSteps = () => []) {
   return agent
 }
 
-/**
- * Fake Host context with the services the bridge uses.
- * @param options - `{ config }`: plain config values.
- * @returns `{ ctx, config, agents, prompts, logs, sessionEvent, service, dispose }`.
- */
 export function makeHost({ config = {} } = {}) {
   const agents = new Map()
   const prompts = []
@@ -262,7 +230,6 @@ export function makeHost({ config = {} } = {}) {
     },
     async prompt(request) {
       prompts.push(request)
-      // A prompt to a running session waits in its inbox until the agent takes it.
       const agent = agents.get(request.sessionId)
       if (agent !== undefined && agent.status !== 'idle') {
         agent.inbox[request.mode === 'steer' ? 'nextStep' : 'nextTurn'].push({ id: randomUUID(), role: 'user', content: request.content, source: { kind: 'user', rpcId: request.requestId } })
@@ -274,7 +241,6 @@ export function makeHost({ config = {} } = {}) {
       agents.set(forkId, makeAgent(forkId, agents.get(sessionId).session.header.cwd, hostPreSteps))
       return { sessionId: forkId }
     },
-    /** The Web UI's model switch, which also saves the pick as the default for new sessions. */
     async selectModel(request) {
       const { sessionId, ...selection } = request
       await services.llm.resolveCallConfig(selection)
@@ -293,7 +259,6 @@ export function makeHost({ config = {} } = {}) {
     },
     async rename() {},
   }
-  /** Helper catalogs by parent session id. */
   const children = new Map()
   const services = {
     agents: { get: (id) => agents.get(id) },
@@ -305,7 +270,6 @@ export function makeHost({ config = {} } = {}) {
       async saveSelection(selection) { this.saved.push(selection) },
     },
     llm: {
-      /** The host's routing check, which every model switch runs first. */
       async resolveCallConfig(selection) {
         selected.push(selection)
         return {}
@@ -360,15 +324,12 @@ export function makeHost({ config = {} } = {}) {
     logs,
     services,
     service: () => provided.get('matrixRooms'),
-    /** Deliver a Host event, such as `subagent/start`, to the bridge's listeners. */
     emit(name, data) {
       return (listeners.get(name) ?? []).map((handler) => handler(data))
     },
-    /** Call the bridge's listeners of a Host event with several arguments, such as `agent/pre-step`. */
     call(name, ...args) {
       return (listeners.get(name) ?? []).map((handler) => handler(...args))
     },
-    /** Make a helper session under a parent, listed in the parent's catalog. */
     addChild(parentId, childId, label) {
       const child = makeAgent(childId, '/work/one')
       child.session.header.parentSession = parentId
@@ -376,7 +337,6 @@ export function makeHost({ config = {} } = {}) {
       children.set(parentId, [...(children.get(parentId) ?? []), { id: childId, mode: 'continuable', label, createdAt: Date.now() }])
       return child
     },
-    /** Deliver a session event to the bridge's global listener. */
     sessionEvent(sessionId, type, data) {
       for (const handler of listeners.get('session/event') ?? []) handler({ id: sessionId }, { type, data })
     },

@@ -1,36 +1,15 @@
-/**
- * Session titles of room sessions: `Matrix-<person>-<task>`. `person` is
- * who the room is with (their name), `task` the conversation
- * title DSH generates, or the room's name until there is one. DSH has no title
- * hook, so a generated title is appended again with the prefix and the same
- * source, which keeps automatic titling going.
- */
-
-/** Title source marker shared with the other chat bridges' formats. */
 export const TITLE_SOURCE = 'Matrix'
 
-/** Words taken from the first message when DSH's fallback title is the sender line. */
 const FALLBACK_WORDS = 8
 
-/** @returns one line of text, without the separator dashes doubling up. */
 function clean(value) {
   return String(value ?? '').replace(/\s+/gu, ' ').trim()
 }
 
-/**
- * The full title.
- * @param person - who the room is with.
- * @param task - conversation title.
- */
 export function roomTitle(person, task) {
   return `${TITLE_SOURCE}-${clean(person) || 'unknown'}-${clean(task)}`
 }
 
-/**
- * The conversation part of a title, without a `Matrix-<person>-` prefix.
- * @param title - current title.
- * @param persons - names the prefix may carry (the current one and earlier ones).
- */
 export function taskOf(title, persons) {
   const value = clean(title)
   for (const person of persons) {
@@ -41,12 +20,6 @@ export function taskOf(title, persons) {
   return value
 }
 
-/**
- * A conversation title from the first message of a session, used when DSH's
- * fallback title is the bot's sender line.
- * @param events - session events.
- * @returns a few words of the first message's own text, or ''.
- */
 export function firstMessageTask(events) {
   for (const event of Array.isArray(events) ? events : []) {
     if (event?.type !== 'user/message' || event.data?.source?.kind !== 'user') continue
@@ -58,15 +31,6 @@ export function firstMessageTask(events) {
   return ''
 }
 
-/**
- * Keep a bound session's title in the room format.
- * @param options - `{ service, session, person, earlier, placeholder, previous, warn }`:
- *   the title service, the live session, who the room is with, names an older
- *   title may carry instead, the task shown before a conversation title
- *   exists, and the placeholder title the bot set earlier (so a renamed room
- *   moves it).
- * @returns the placeholder title now set by the bot, or `previous`.
- */
 export function syncTitle({ service, session, person, earlier = [], placeholder, previous, warn }) {
   if (service === undefined || session === undefined) return previous
   let current
@@ -77,7 +41,6 @@ export function syncTitle({ service, session, person, earlier = [], placeholder,
     return previous
   }
   const placeholderTitle = roomTitle(person, placeholder)
-  // A title someone typed stays; only the bot's own placeholder follows the room.
   if (current === undefined || (current.source?.kind === 'user' && current.title === previous && previous !== placeholderTitle)) {
     service.rename(session, placeholderTitle)
     return placeholderTitle
@@ -98,13 +61,6 @@ export function syncTitle({ service, session, person, earlier = [], placeholder,
   return previous
 }
 
-/**
- * Whether a session still shows the bot's placeholder, so its first
- * conversation title should be generated.
- * @param service - title service.
- * @param session - live session.
- * @param previous - the placeholder title the bot set.
- */
 export function showsPlaceholder(service, session, previous) {
   try {
     const current = service.get(session)
@@ -114,16 +70,9 @@ export function showsPlaceholder(service, session, previous) {
   }
 }
 
-/**
- * Titles of the sessions bound to rooms.
- * @param deps - `{ ctx, getStore, warn }`.
- * @returns `{ apply, start }`.
- */
 export function createTitles({ ctx, getStore, warn }) {
-  /** Sessions whose first conversation title is being generated. */
   const requests = new Set()
 
-  /** Bring a bound session's title to `Matrix-<person>-<task>`. */
   async function apply(sessionId) {
     const store = getStore()
     const roomId = store?.roomOfSession(sessionId)
@@ -149,11 +98,6 @@ export function createTitles({ ctx, getStore, warn }) {
     }
   }
 
-  /**
-   * Ask DSH for a session's first conversation title once it has a prompt
-   * and a model route, while it still shows the bot's placeholder: the
-   * placeholder is a user title, which stops automatic titling.
-   */
   function start(sessionId) {
     const store = getStore()
     const roomId = store?.roomOfSession(sessionId)

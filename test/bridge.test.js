@@ -6,7 +6,6 @@ import { createBridge } from '../src/app.js'
 import { MSC4332_COMMANDS, MSC4391_DESCRIPTION } from '../src/constants.js'
 import { BOT, makeHost, makeMatrix, OTHER, settle, STRANGER, TESTER, until } from './fake.js'
 
-/** Start a bridge on fakes and wait until it runs; `keepState` keeps `state.json` from earlier tests. */
 async function start({ keepState = false, ...options } = {}) {
   if (!keepState) await rm(join(process.env.DSH_HOME, 'matrix', 'state.json'), { force: true })
   const host = makeHost(options)
@@ -17,14 +16,12 @@ async function start({ keepState = false, ...options } = {}) {
   return { host, m }
 }
 
-/** Invite the bot to a direct chat as the tester and wait until the Space is made. @returns the room id. */
 async function firstContact(m, roomId = '!dm:hs.example') {
   await m.invite(roomId, TESTER, { direct: true })
   await until(() => m.state.has(`${roomId}\u0000m.room.pinned_events\u0000`), 'the welcome')
   return roomId
 }
 
-/** Run one turn of a session through the bridge's event listener. */
 function runTurn(host, sessionId, turn, { requestId, answer, reason = { kind: 'completed' }, source }) {
   host.sessionEvent(sessionId, 'turn/start', { turn })
   if (requestId !== undefined) host.sessionEvent(sessionId, 'user/message', { id: 'u', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user', rpcId: requestId } })
@@ -34,7 +31,6 @@ function runTurn(host, sessionId, turn, { requestId, answer, reason = { kind: 'c
   host.sessionEvent(sessionId, 'turn/end', { turn, reason })
 }
 
-/** Messages (not reactions or state) the bot sent into a room. */
 const messages = (m, roomId) => m.sent.filter((event) => event.type === 'm.room.message' && event.room_id === roomId)
 const bodies = (m, roomId) => messages(m, roomId).map((event) => event.content.body)
 const reactionsOn = (m, eventId) => m.sent.filter((event) => event.type === 'm.reaction' && event.content['m.relates_to'].event_id === eventId).map((event) => event.content['m.relates_to'].key)
@@ -81,7 +77,6 @@ test('a message becomes a prompt with its sender recorded, and the answer comes 
   assert.equal(prompt.content[0].text, 'hello')
   assert.deepEqual(reactionsOn(m, eventId), ['⏳'])
   assert.ok(m.receipts.some((receipt) => receipt.eventId === eventId))
-  // The sender and send time reach the session at the prompt's step, as metadata on its source.
   const message = { id: 'p1', role: 'user', content: prompt.content, source: { kind: 'user', rpcId: prompt.requestId } }
   const [decision] = await Promise.all(host.call('agent/pre-step', {}, async () => ({ kind: 'enter', messages: [message] })))
   assert.equal(decision.messages.length, 1, 'no message of its own: rendering is the renderer\'s job')
@@ -186,7 +181,6 @@ test('a room the person adds to their Space is joined and gets its own session',
   await m.message('!fresh:hs.example', 'in the new room')
   assert.equal(host.prompts.length, 2)
   assert.notEqual(host.prompts[0].sessionId, host.prompts[1].sessionId)
-  // A room the bot cannot join gets a note in the lobby.
   m.failJoin.add('!closed:hs.example')
   await m.deliver(spaceId, { type: 'm.space.child', state_key: '!closed:hs.example', content: { via: ['hs.example'] } })
   await until(() => bodies(m, lobby).some((body) => /Invite me there/u.test(body)), 'the note')

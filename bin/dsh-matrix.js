@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * Talk to the running DSH Matrix bot from a shell: send messages, list
- * rooms, allow a person, show its status.
- *
- * Requests go through the plugin's file spool under $DSH_HOME/matrix, so
- * no network access to DSH is needed, and a send waits there while DSH is
- * not running.
- */
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -113,14 +105,12 @@ if (values['no-wait'] && request.op === 'send') {
 }
 const result = await waitForResult(id, timeoutMs, spoolDir())
 if (result === undefined) {
-  // Only sends keep waiting for the bot; other requests are withdrawn.
   if (request.op !== 'send') await withdraw(id, spoolDir())
   let state = ''
   try {
     const status = JSON.parse(readFileSync(join(dataDir(), 'status.json'), 'utf8'))
     state = ` (last state: ${status.state}${status.detail ? `, ${status.detail}` : ''})`
   } catch {
-    // No status yet.
   }
   process.stderr.write(`The Matrix bot did not answer in time${state}.${request.op === 'send' ? ' The message stays queued and goes out when the bot runs.' : ''}\n`)
   process.exit(3)

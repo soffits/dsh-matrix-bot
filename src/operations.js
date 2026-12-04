@@ -1,7 +1,3 @@
-/**
- * What the bot offers outside rooms: the send service, the room list,
- * allowing a person, and its status.
- */
 import { randomUUID } from 'node:crypto'
 import { sendPrincipal, withMetadata } from '@soffits/dsh-plugin-sdk/channel'
 import { POST_SOURCE_KIND } from './constants.js'
@@ -9,28 +5,14 @@ import { finalError } from './outbound.js'
 import { recordMessage, resolveAgent } from '@soffits/dsh-plugin-sdk/channel'
 import { clip } from './text.js'
 
-/** @returns the allowlist entry of a user id, or undefined. */
 export function allowedEntry(allowed, userId) {
   if (typeof userId !== 'string' || userId.length === 0) return undefined
   return (Array.isArray(allowed) ? allowed : []).find((entry) => typeof entry?.userId === 'string' && entry.userId.trim() === userId)
 }
 
-/**
- * Create the operations.
- * @param deps - `{ ctx, getStore, storeReady, requireMatrix, getMatrix, getStatus, setting, outbound, currentTurn, reportError, messageOf }`.
- */
 export function createOperations({ ctx, getStore, storeReady, requireMatrix, getMatrix, getStatus, setting, outbound, currentTurn, reportError, messageOf }) {
   const { queueOut, sendText, sendFiles, checkFiles, react, redact } = outbound
 
-  /**
-   * Send text, files or a reaction into a room on behalf of a job, a session
-   * or a command, and record it in the session bound to that room.
-   * @param request - `{ to, text, files, from, replyTo, reaction }`: `to` is
-   *   the room id; `from` `{ job, jobId, sessionId, label }` names the sender;
-   *   `replyTo` replies to an event; `reaction` reacts to `replyTo` instead of
-   *   sending text.
-   * @returns where it went and whether the session recorded it.
-   */
   async function sendToRoom(request) {
     await storeReady
     const store = getStore()
@@ -51,8 +33,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     const from = request?.from ?? {}
     const sessionId = record.sessionId
     const ownTurn = typeof from.sessionId === 'string' && from.sessionId === sessionId ? currentTurn(sessionId) : undefined
-    // The answer of a turn this room receives is delivered by itself, so text
-    // a session sends into its own room would arrive twice.
     const delivered = ownTurn !== undefined && (ownTurn.ours || ownTurn.goal || ownTurn.mirrored)
     if (delivered && paths.length === 0) {
       throw finalError('This session is bound to that room and its answer is delivered there when the turn ends: write the text in your answer instead of sending it.')
@@ -96,7 +76,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     return { roomId, room: record.roomName ?? null, eventIds, sessionId: sessionId ?? null, recorded, ...(recordError ? { recordError } : {}) }
   }
 
-  /** Known rooms: every room of an allowed person, with its name and session. */
   async function listRooms() {
     await storeReady
     return Object.entries(getStore().data.rooms)
@@ -104,12 +83,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
       .map(([roomId, record]) => ({ roomId, name: record.roomName ?? null, owner: record.owner, sessionId: record.sessionId ?? null }))
   }
 
-  /**
-   * Add someone to `allowedUsers` through the Host's config editor, which
-   * writes the profile's patch the same way the settings page does.
-   * @param userId - their Matrix user id.
-   * @param name - how their messages are labelled.
-   */
   async function allowUser(userId, name = '') {
     const id = String(userId ?? '').trim()
     if (!/^@[^:\s]+:\S+$/u.test(id)) throw finalError(`Not a Matrix user id: ${userId}`)
@@ -126,7 +99,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     return { userId: id, name: label }
   }
 
-  /** The bot's status for commands and the command line. */
   function describe() {
     const matrix = getMatrix()
     const status = getStatus()

@@ -1,27 +1,12 @@
-/**
- * Approval requests and agent questions for turns started from Matrix.
- * Matrix has no buttons, so a question lists its options as numbers and the
- * next message answers it; an approval waits for allow or deny. The bot puts
- * the answers on the question as reactions (👍/👎, keycap digits), so in
- * clients that show reactions an answer is one tap.
- */
 import { randomUUID } from 'node:crypto'
 import { ALLOW_REACTION, COMMAND_PREFIXES, DENY_REACTION, NUMBER_REACTIONS } from './constants.js'
 
-/** @returns the reactions that answer a question, or none when it takes several picks or has too many options. */
 export function questionReactions(question) {
   const options = Array.isArray(question?.options) ? question.options : []
   if (question?.multiSelect === true || options.length === 0 || options.length > NUMBER_REACTIONS.length) return []
   return NUMBER_REACTIONS.slice(0, options.length)
 }
 
-/**
- * Parse a reply to a question with options.
- * @param text - the reply.
- * @param question - `{ options, multiSelect }`.
- * @returns `{ selected, custom }`: option labels picked by number, or the
- *   whole reply as a free answer.
- */
 export function parseAnswer(text, question) {
   const options = Array.isArray(question?.options) ? question.options : []
   const trimmed = String(text ?? '').trim()
@@ -35,12 +20,6 @@ export function parseAnswer(text, question) {
   return { selected: [], custom: trimmed }
 }
 
-/**
- * Text of one question.
- * @param question - user question.
- * @param index - its position.
- * @param total - questions in the batch.
- */
 export function questionText(question, index, total) {
   const lines = []
   if (question.header) lines.push(question.header)
@@ -64,19 +43,9 @@ export function questionText(question, index, total) {
   return lines.join('\n')
 }
 
-/**
- * Create the prompt broker.
- * @param options - `{ roomOfAgent, send, react, warn }`: `roomOfAgent(agent)`
- *   gives the room that should answer for a turn, or undefined to leave it to
- *   DSH; `send(roomId, text)` resolves to the sent event ids; `react(roomId,
- *   eventId, key)` puts a reaction on one.
- * @returns `{ attach, consumeReply, onReaction, settleApproval, cancelRoom, cancelAll, pending }`.
- */
 export function createPrompts({ roomOfAgent, send, react, warn }) {
   const attached = new WeakSet()
-  /** Pending question batches by room id. */
   const questions = new Map()
-  /** Pending approvals by room id (a list, oldest first). */
   const approvals = new Map()
 
   function finishQuestion(roomId, batch, error) {
@@ -107,7 +76,6 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
     })
   }
 
-  /** Send the batch's current question and put its answer reactions on it. */
   async function askNext(roomId, batch) {
     const question = batch.questions[batch.index]
     const [eventId] = await send(roomId, questionText(question, batch.index, batch.questions.length))
@@ -142,7 +110,6 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
     })
   }
 
-  /** Record an answer and ask the next question, or finish the batch. */
   function answer(roomId, batch, { selected, custom }) {
     const question = batch.questions[batch.index]
     batch.answers.push({ id: question.id, selected, ...(custom ? { custom } : {}) })
@@ -170,7 +137,6 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
   }
 
   return {
-    /** Answer approval and question requests of an agent while its turn belongs to a room. */
     attach(agent) {
       if (attached.has(agent) || typeof agent?.ctx?.on !== 'function') return
       attached.add(agent)
@@ -185,23 +151,12 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
         return askQuestions(roomId, req, next)
       }, { prepend: true })
     },
-    /**
-     * Take a message as the answer to the room's open question.
-     * @returns true when the message answered a question.
-     */
     consumeReply(roomId, text) {
       const batch = questions.get(roomId)
       if (batch === undefined || text.length === 0 || COMMAND_PREFIXES.some((prefix) => text.startsWith(prefix))) return false
       answer(roomId, batch, parseAnswer(text, batch.questions[batch.index]))
       return true
     },
-    /**
-     * Take a reaction to a question or approval as its answer.
-     * @param roomId - room id.
-     * @param eventId - the event reacted to.
-     * @param key - the reaction.
-     * @returns true when the reaction answered something.
-     */
     onReaction(roomId, eventId, key) {
       const entry = approvals.get(roomId)?.find((item) => item.eventId === eventId)
       if (entry !== undefined && (key === ALLOW_REACTION || key === DENY_REACTION)) {
@@ -217,17 +172,12 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
       answer(roomId, batch, { selected: [question.options[index].label], custom: undefined })
       return true
     },
-    /**
-     * Resolve the oldest approval of a room.
-     * @returns the tool name, or undefined when none was waiting.
-     */
     settleApproval(roomId, allowed) {
       const entry = approvals.get(roomId)?.[0]
       if (entry === undefined) return undefined
       settle(roomId, entry, allowed ? 'allowed-once' : 'rejected')
       return entry.toolName
     },
-    /** Cancel what a room was asked (on stop). */
     cancelRoom(roomId) {
       const batch = questions.get(roomId)
       if (batch !== undefined) finishQuestion(roomId, batch, new Error('Question cancelled by stop'))
@@ -236,7 +186,6 @@ export function createPrompts({ roomOfAgent, send, react, warn }) {
     cancelAll() {
       for (const roomId of [...questions.keys(), ...approvals.keys()]) this.cancelRoom(roomId)
     },
-    /** @returns what a room is being asked: `{ question, approvals }`. */
     pending(roomId) {
       return { question: questions.has(roomId), approvals: approvals.get(roomId)?.length ?? 0 }
     },

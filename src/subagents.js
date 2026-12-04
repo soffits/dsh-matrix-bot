@@ -1,15 +1,5 @@
-/**
- * Subagent activity in rooms: the shared status card (`createAgentBoards`)
- * drawn as one plain message per room, edited in place as subagents start
- * and finish. Matrix event ids do not grow, so the card is never moved down.
- */
 import { createAgentBoards, sessionModelOf, subagentLabel } from '@soffits/dsh-plugin-sdk/channel'
 
-/**
- * The status card of the rooms' subagents.
- * @param deps - `{ ctx, getStore, isRunning, outbound, currentTurn, reportError }`.
- * @returns `{ onStart, onEnd, dispose }`.
- */
 export function createSubagentStatus({ ctx, getStore, isRunning, outbound, currentTurn, reportError }) {
   const { queueOut, sendText, editText } = outbound
   return createAgentBoards({
@@ -18,7 +8,6 @@ export function createSubagentStatus({ ctx, getStore, isRunning, outbound, curre
       const roomId = isRunning() ? getStore()?.roomOfSession(sessionId) : undefined
       return roomId === undefined ? undefined : { key: roomId, roomId, sessionId }
     },
-    // The card shows where the session's answers show.
     showsTurn: (room) => {
       const turn = currentTurn(room.sessionId)
       return turn !== undefined && (turn.ours || turn.goal || turn.mirrored)
@@ -39,7 +28,6 @@ export function createSubagentStatus({ ctx, getStore, isRunning, outbound, curre
         await queueOut(room.roomId, () => editText(room.roomId, eventId, text, { plain: true }))
         return 'ok'
       } catch (error) {
-        // Without edits the new state goes out as its own message.
         reportError(`editing subagent status ${eventId}`, error)
         return 'gone'
       }

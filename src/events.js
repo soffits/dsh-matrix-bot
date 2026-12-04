@@ -1,7 +1,3 @@
-/**
- * Incoming events: invites, messages, reactions and Space changes, checked
- * against the allowlist and handed to commands, prompts or the room's session.
- */
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { withMetadata } from '@soffits/dsh-plugin-sdk/channel'
@@ -13,28 +9,19 @@ import { matrixUserPrincipal } from './sender.js'
 import { admitPrompt, hasRequest, recordMessage, unarchive } from '@soffits/dsh-plugin-sdk/channel'
 import { clip } from './text.js'
 
-/** @returns a short message for any thrown value. */
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error?.message ?? error)
 }
 
-/**
- * Create the event handlers.
- * @param deps - `{ ctx, getStore, storeReady, getMatrix, setting, spaces, prompts, reactions, principals, titles, notice, roomState, ensureAgent, publishStatus, getBridge, reportError, info, warn, signal }`.
- * @returns `{ onEvent, onInvite, onLeave }`.
- */
 export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, spaces, prompts, reactions, principals, titles, notice, roomState, ensureAgent, publishStatus, getBridge, reportError, info, warn, signal }) {
-  /** Event ids being handled, so an event seen twice is handled once. */
   const handling = new Set()
 
-  /** @returns `{ userId, name }` of an allowed sender, or undefined. */
   function allowedSender(userId) {
     const entry = allowedEntry(setting('allowedUsers', []), userId)
     if (entry === undefined) return undefined
     return { userId, name: String(entry.name ?? '').trim() || userId.slice(1, userId.indexOf(':')) }
   }
 
-  /** Remember a room's name and its person's name for the session title. */
   async function noteRoomIdentity(roomId, sender) {
     const record = getStore().room(roomId)
     let roomName = record?.roomName
@@ -47,18 +34,10 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  // ----------------------------------------------------------------- inbound
-
-  /**
-   * One timeline event of any joined room, decrypted when it could be.
-   * @param roomId - room id.
-   * @param event - raw event.
-   */
   async function onEvent(roomId, event) {
     await storeReady
     const matrix = getMatrix()
     if (matrix === undefined || event?.sender === matrix.userId) return
-    // The first sync of a new account carries old history, which is not new to the bot.
     if (typeof event.origin_server_ts === 'number' && event.origin_server_ts < (getStore().data.since ?? 0)) return
     try {
       if (event.type === 'm.room.message') await onMessage(roomId, event)
@@ -75,7 +54,6 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  /** A Space that waited for the bot's power level may be adoptable now. */
   async function retryWaitingSpace(roomId) {
     for (const [userId, record] of Object.entries(getStore().data.people)) {
       if (record?.waitingSpace !== roomId) continue
@@ -83,7 +61,6 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  /** An invite: allowed people get the bot, others are turned down. */
   async function onInvite(roomId, event) {
     await storeReady
     const inviter = event?.sender
@@ -103,16 +80,11 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  /** The bot left or was removed: the room's session stays in DSH. */
   async function onLeave(roomId) {
     await storeReady
     if (getStore().room(roomId) !== undefined) await getStore().forget(roomId)
   }
 
-  /**
-   * One message: check the sender, run a command or hand the message to the
-   * room's session, then send a read receipt.
-   */
   async function onMessage(roomId, event) {
     const content = event.content ?? {}
     if (content['m.relates_to']?.rel_type === 'm.replace' || handling.has(event.event_id)) return
@@ -123,12 +95,10 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
       return
     }
     let record = getStore().room(roomId)
-    // A room the bot is in without a record (state lost or made before) becomes the sender's.
     if (record?.owner === undefined && (await getMatrix().getState(roomId, 'm.room.create'))?.type !== 'm.space') {
       await spaces.onJoinedByInvite(roomId, sender.userId)
       record = getStore().room(roomId)
     }
-    // A room is one person's: other people's messages there are not prompts.
     if (record?.owner !== sender.userId) return
     handling.add(event.event_id)
     try {
@@ -163,15 +133,8 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  /**
-   * Hand a message to the room's session: into the running turn (`steer`) or
-   * after it (`queue`), with its sender, reply context and media. The message
-   * gets the working reaction first, so the sender sees at once that it was
-   * taken.
-   */
   async function dispatchPrompt(roomId, event, sender) {
     const room = roomState(roomId)
-    // Messages reach the session in the order they arrived.
     while (room.admission !== undefined) await room.admission
     let release
     room.admission = new Promise((resolve) => { release = resolve })
@@ -181,7 +144,6 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     try {
       const boundId = getStore().room(roomId)?.sessionId
       const live = typeof boundId === 'string' ? ctx.get('agents')?.get(boundId) : undefined
-      // A message handed over before (a restart before its receipt) gets no new sign.
       react = live === undefined || !hasRequest(live, requestId)
       if (react) await reactions.mark(roomId, event.event_id, reactions.emojiFor(live?.status !== undefined && live.status !== 'idle', steer))
       const replyTo = replyTargetOf(event.content)
@@ -227,10 +189,6 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     }
   }
 
-  /**
-   * A reaction: the answer to a question or approval, otherwise noted in the
-   * room's session.
-   */
   async function onReaction(roomId, event) {
     const relation = event.content?.['m.relates_to']
     if (relation?.rel_type !== 'm.annotation' || typeof relation.event_id !== 'string') return
@@ -247,7 +205,6 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
     const message = { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: POST_SOURCE_KIND, form: 'notice', summary: clip(`${sender.name} reacted ${relation.key}`, 120) } }
     recordMessage(agent, withMetadata(message, { principal: matrixUserPrincipal(sender.userId, { name: sender.name, roomId }) }))
   }
-
 
   return { onEvent, onInvite, onLeave }
 }

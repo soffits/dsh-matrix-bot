@@ -1,10 +1,3 @@
-/**
- * Room commands. They follow the Telegram bot's commands; where Telegram
- * shows buttons, a command lists numbered choices and the same command with
- * the number picks one (`!model` lists providers, `!model 2` its models,
- * `!model 2 5` selects). `!` works in every Matrix client; `/` works where the
- * client sends unknown slash commands as text.
- */
 import { basename } from 'node:path'
 import { COMMAND_PREFIXES, MSC4332_COMMAND, MSC4391_COMMAND } from './constants.js'
 import { CONTROL_HANDLERS, liveAgent, pick, sessionOf } from './controls.js'
@@ -13,10 +6,8 @@ import { clearRoomInbox, sessionTitle } from './sessions.js'
 import { clip } from './text.js'
 import { roomTitle } from './titles.js'
 
-/** Prefix help shows. */
 export const SIGIL = COMMAND_PREFIXES[0]
 
-/** Commands, their help lines and argument hints, in the order help shows them. */
 export const COMMANDS = [
   ['help', 'List commands'],
   ['new', 'Open a new room with a new session', 'room name'],
@@ -46,24 +37,14 @@ export const COMMANDS = [
 
 const NAMES = new Set([...COMMANDS.map(([command]) => command), 'start'])
 
-/** Workspaces and sessions listed at most. */
 const LIST_LIMIT = 15
 
-/** @returns `{ name, args }` for a known command name, or undefined. */
 function known(name, args) {
   const lower = String(name ?? '').toLowerCase()
   if (!NAMES.has(lower)) return undefined
   return { name: lower === 'start' ? 'help' : lower, args: String(args ?? '').trim() }
 }
 
-/**
- * Read a command from a message: the invocation block of a client that
- * offers the command list (MSC4391, MSC4332), else `!name args` or
- * `/name args` in the text.
- * @param content - message content.
- * @returns `{ name, args }`, or undefined when the message is not a known
- *   command (a path such as `/home/...` stays an ordinary message).
- */
 export function parseCommand(content) {
   const invoked = content?.[MSC4391_COMMAND]
   if (typeof invoked?.command === 'string') return known(invoked.command, invoked.arguments?.args)
@@ -75,7 +56,6 @@ export function parseCommand(content) {
   return known(match[2], match[3])
 }
 
-/** @returns the help text. */
 export function helpText() {
   return [
     'Write here and the session answers. Commands start with !, which works in every Matrix app (/ works too where your app sends it):',
@@ -86,7 +66,6 @@ export function helpText() {
   ].join('\n')
 }
 
-/** @returns a relative age, such as "5 min ago". */
 function age(timestamp) {
   if (typeof timestamp !== 'number') return ''
   const minutes = Math.round((Date.now() - timestamp) / 60_000)
@@ -96,12 +75,6 @@ function age(timestamp) {
   return `${Math.round(hours / 24)} d ago`
 }
 
-/**
- * Run one command.
- * @param bridge - runtime handles from app.js.
- * @param from - `{ roomId, sender, eventId }`; `sender` is `{ userId, name }`.
- * @param command - `{ name, args }`.
- */
 export async function runCommand(bridge, from, command) {
   const handler = HANDLERS[command.name]
   await handler(bridge, from, command.args)
@@ -111,14 +84,12 @@ function isRunning(agent) {
   return agent !== undefined && agent.status !== undefined && agent.status !== 'idle'
 }
 
-/** Refuse a command while the room's session runs a turn. */
 async function refuseWhileRunning(bridge, roomId, what) {
   if (!isRunning(liveAgent(bridge, roomId))) return false
   await bridge.notice(roomId, `Stop the running turn first (!stop), then ${what}.`)
   return true
 }
 
-/** Start the room's next session in a directory, keeping the old one in DSH. */
 async function startFresh(bridge, roomId, cwd) {
   const store = bridge.store()
   const previous = await store.release(roomId)
@@ -129,7 +100,6 @@ async function startFresh(bridge, roomId, cwd) {
   return title
 }
 
-/** Text of a goal's state. */
 function goalStatus(view) {
   if (view === undefined) return '🎯 No goal is set.\n\n!goal <objective> sets one.'
   const phase = view.activation === 'armed' || view.phase !== 'active' ? view.phase : `${view.phase}, not armed`
@@ -211,12 +181,10 @@ const HANDLERS = {
     try {
       agent.inbox?.clear?.()
     } catch {
-      // Inbox unavailable.
     }
     try {
       agent.cancel({ kind: 'user' })
     } catch {
-      // Already idle.
     }
     await bridge.notice(roomId, '⏹ Stopped.')
   },
@@ -351,7 +319,6 @@ const HANDLERS = {
       await bridge.notice(roomId, 'Usage: !rename <new name> (at most 120 characters)')
       return
     }
-    // The room is renamed where the bot may, and the session's title follows.
     await bridge.matrix().sendState(roomId, 'm.room.name', '', { name }).catch(() => {})
     await bridge.store().describeRoom(roomId, { roomName: name })
     if (sessionId === undefined) {

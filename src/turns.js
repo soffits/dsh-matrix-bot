@@ -1,41 +1,18 @@
-/**
- * Turn delivery: follow every session bound to a room, show the answer while
- * it is written (one message edited in place), send the final answer when
- * the turn ends, keep a typing notice up while it runs, then clear the
- * working reactions of its messages.
- */
 import { basename } from 'node:path'
 import { cutSilent, messageAnswer } from '@soffits/dsh-plugin-sdk/channel'
 import { REQUEST_PREFIX, STREAM_EDIT_MS, TYPING_MS } from './constants.js'
 import { clip, localImagePaths, splitText } from './text.js'
 
-/**
- * The event id a request id of a Matrix prompt names.
- * @param rpcId - `matrix:<room id>:<event id>`.
- * @returns the event id, or undefined for other request ids.
- */
 export function eventOfRequest(rpcId) {
   if (typeof rpcId !== 'string' || !rpcId.startsWith(REQUEST_PREFIX)) return undefined
   const start = rpcId.indexOf(':$')
   return start === -1 ? undefined : rpcId.slice(start + 1)
 }
 
-/**
- * Create the turn tracker.
- * @param deps - `{ ctx, getStore, isRunning, setting, outbound, reactions, roomState, publishStatus, fireAndForget, messageOf, setTyping }`.
- * @returns `{ onSessionEvent, onStream, currentTurn, dispose }`.
- */
 export function createTurns({ ctx, getStore, isRunning, setting, outbound, reactions, roomState, publishStatus, fireAndForget, messageOf, setTyping }) {
   const { queueOut, notice, sendText, editText, sendFiles, checkFiles, redact } = outbound
-  /**
-   * Turns of bound sessions by session id: `{ current, turns: Map<turn, record>,
-   * pendingOurs, pendingIds, lastOurs }`; `pendingIds` are Matrix messages
-   * taken before their turn started, `lastOurs` whether the last turn that
-   * ended was started from Matrix.
-   */
   const sessionTurns = new Map()
 
-  /** @returns the turn bookkeeping of a session. */
   function turnsOf(sessionId) {
     let entry = sessionTurns.get(sessionId)
     if (entry === undefined) {
@@ -45,23 +22,18 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     return entry
   }
 
-  /** @returns the key that ties a turn's messages to it. */
   function turnKey(sessionId, turn) {
     return `${sessionId}\u0000${turn}`
   }
 
-  /** @returns the record of a session's running turn, or undefined. */
   function currentTurn(sessionId) {
     const entry = sessionTurns.get(sessionId)
     return entry?.current === undefined ? undefined : entry.turns.get(entry.current)
   }
 
-  /** @returns whether a turn's output goes to its room. */
   function delivered(turn) {
     return turn !== undefined && (turn.ours || turn.goal || turn.mirrored)
   }
-
-  // ------------------------------------------------------------- typing
 
   function startTyping(roomId, turn) {
     if (turn.typing !== undefined) return
@@ -78,14 +50,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     void setTyping(roomId, false, 0).catch(() => {})
   }
 
-  // ---------------------------------------------------------- streaming
-
-  /**
-   * Take one frame of an assistant stream: the text of the block being
-   * written is shown in the turn's live message.
-   * @param sessionId - the streaming session.
-   * @param frame - stream frame.
-   */
   function onStream(sessionId, frame) {
     const store = getStore()
     const roomId = store?.roomOfSession(sessionId)
@@ -112,7 +76,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     stream.timer.unref?.()
   }
 
-  /** Show the streamed text: the first time as a message, then as edits of it. */
   async function flush(roomId, turn) {
     const stream = turn.stream
     if (stream.closed) return
@@ -129,13 +92,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     stream.shown = text
   }
 
-  // ------------------------------------------------------------- events
-
-  /**
-   * Follow every session bound to a room: collect each turn's answer and send
-   * it when the turn ends. Turns started from Matrix are always delivered;
-   * turns started elsewhere (Web UI, schedules) when `mirrorTurns` is on.
-   */
   function onSessionEvent(session, event) {
     const store = getStore()
     if (store === undefined || !isRunning()) return
@@ -183,7 +139,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
         return
       }
       if (rpcId.startsWith('matrix-claim:')) return
-      // A helper's report wakes its parent: that turn answers the room the delegating turn came from.
       if ((source?.kind === 'subagent-settled' || source?.kind === 'agent-message') && record !== undefined) {
         if (entry.lastOurs) {
           record.ours = true
@@ -233,7 +188,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
       }
       entry.turns.delete(turn)
       if (entry.current === turn) entry.current = undefined
-      // The reactions go once the answer is out, also when the turn failed or was stopped.
       void queueOut(roomId, async () => {
         try {
           if (finished !== undefined) await deliverTurn(roomId, finished, event.data?.reason)
@@ -244,7 +198,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     }
   }
 
-  /** Send files a session showed its user, with a note for those that cannot go. */
   async function forwardFiles(roomId, paths, quiet = false) {
     const failed = []
     for (const path of paths) {
@@ -257,13 +210,11 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     if (failed.length > 0) await sendText(roomId, `⚠️ Could not send:\n${failed.join('\n')}`, { plain: true, notice: true })
   }
 
-  /** @returns the prompt to reply to, when the room moved on since it was sent. */
   function replyTarget(roomId, turn) {
     const room = roomState(roomId)
     return turn.ours && typeof turn.lastPrompt === 'string' && room.lastInbound !== turn.lastPrompt ? turn.lastPrompt : undefined
   }
 
-  /** Send a finished turn's answer into its room, finishing its live message. */
   async function deliverTurn(roomId, turn, reason) {
     const live = turn.stream.eventId
     const dropLive = () => (live === undefined ? undefined : redact(roomId, live).catch(() => {}))
@@ -272,7 +223,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
       await dropLive()
       return
     }
-    // Text the session already sent here with its files is not repeated.
     const sent = new Set(turn.sentTexts.map(sameText))
     const { text, silent } = cutSilent(turn.texts.filter((part) => !sent.has(sameText(part))).join('\n\n'))
     if (reason?.kind === 'error' && text.length === 0) {
@@ -296,12 +246,10 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     if (turn.ours && !silent && !turn.sent && reason?.kind !== 'error') await sendText(roomId, '✅ Done.', { plain: true, notice: true })
   }
 
-  /** @returns text reduced to its words, for comparing an answer with a send. */
   function sameText(text) {
     return String(text).replace(/\s+/gu, ' ').trim()
   }
 
-  /** Tell the room when its session's goal changes phase. */
   async function announceGoal(roomId, sessionId) {
     const goals = ctx.get('goals')
     const agent = ctx.get('agents')?.get(sessionId)
@@ -318,7 +266,6 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     else if (phase === 'paused') await notice(roomId, '🎯 Goal paused. !goal resume continues it.')
   }
 
-  /** Stop timers. */
   function dispose() {
     for (const entry of sessionTurns.values()) {
       for (const turn of entry.turns.values()) {

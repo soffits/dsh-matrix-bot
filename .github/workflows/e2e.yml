@@ -1,7 +1,5 @@
 name: End-to-end
 
-# The real bot against a throwaway local homeserver: run by hand, and on pull
-# requests that change dependencies (SDK or crypto updates).
 on:
   workflow_dispatch:
   pull_request:

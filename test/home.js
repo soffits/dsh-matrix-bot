@@ -1,7 +1,3 @@
-/**
- * Keep every test run away from a real DSH home: each test file runs in its
- * own process and imports this first, so it gets a fresh, empty DSH_HOME.
- */
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

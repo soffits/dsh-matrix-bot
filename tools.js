@@ -1,8 +1,3 @@
-/**
- * Model-facing tool for the Matrix bot. A separate plugin entry from the
- * bot (index.js): the bot is looked up as the `matrixRooms` service at call
- * time, so reloading or restarting the bot never unregisters the tool.
- */
 import z from '@deepseek-ai/schemastery'
 import { SERVICE_NAME } from './src/constants.js'
 
@@ -10,7 +5,6 @@ export const name = 'matrix-bot-tools'
 export const inject = ['tools']
 export const Config = z.object({})
 
-/** JSON Schema of the send tool's arguments. */
 export const SEND_SCHEMA = {
   type: 'object',
   properties: {
@@ -24,11 +18,6 @@ export const SEND_SCHEMA = {
   additionalProperties: false,
 }
 
-/**
- * The send tool.
- * @param getService - returns the running bot's service, or undefined.
- * @returns a tool definition.
- */
 export function createSendTool(getService) {
   return {
     name: 'matrix_send',

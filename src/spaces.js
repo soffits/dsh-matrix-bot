@@ -1,27 +1,12 @@
-/**
- * Each allowed person's private Space and the rooms in it: making a Space
- * and its lobby, adopting a Space the person made, joining rooms that appear
- * in it, making new rooms, and publishing the command list in each room.
- */
 import { MSC4332_COMMANDS, MSC4391_DESCRIPTION } from './constants.js'
 
-/** Encryption of every room the bot makes. */
 const ENCRYPTION = { type: 'm.room.encryption', state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }
-/** Power level that may add rooms to a Space when its power levels don't say. */
 const DEFAULT_STATE_LEVEL = 50
 
-/** @returns the server part of a user or room id. */
 export function serverOf(id) {
   return String(id).slice(String(id).indexOf(':') + 1)
 }
 
-/**
- * The power level a Space needs from the bot to add rooms to it, and the
- * bot's own level there.
- * @param powerLevels - the Space's `m.room.power_levels` content.
- * @param userId - the bot.
- * @returns `{ needed, own }`.
- */
 export function childLevels(powerLevels, userId) {
   const levels = powerLevels ?? {}
   const needed = levels.events?.['m.space.child'] ?? levels.state_default ?? DEFAULT_STATE_LEVEL
@@ -29,12 +14,6 @@ export function childLevels(powerLevels, userId) {
   return { needed, own }
 }
 
-/**
- * The command list in the two proposal formats.
- * @param commands - `[name, description, usage?]` entries.
- * @param sigil - prefix clients should put before the command.
- * @returns `{ msc4332, msc4391 }`: the MSC4332 content and the MSC4391 contents by command.
- */
 export function commandStates(commands, sigil) {
   const text = (body) => ({ 'm.text': [{ body }] })
   const msc4332 = {
@@ -53,19 +32,9 @@ export function commandStates(commands, sigil) {
   return { msc4332, msc4391 }
 }
 
-/**
- * Create the Space manager.
- * @param deps - `{ requireMatrix, getStore, setting, notice, publishCommands, info, warn }`.
- */
 export function createSpaces({ requireMatrix, getStore, setting, notice, commands, sigil, helpText, info, warn }) {
-  /** The last claim of a room or Space by person: claims of one person run one at a time. */
   const claims = new Map()
 
-  /**
-   * Run a claim after the person's earlier ones. An invite and the message
-   * already waiting in that room both claim it at once; one at a time, the
-   * later finds the room taken instead of making a second Space.
-   */
   function oneAtATime(userId, task) {
     const run = (claims.get(userId) ?? Promise.resolve()).then(task)
     const settled = run.catch(() => {})
@@ -74,18 +43,12 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     return run
   }
 
-  /** @returns the name of new Spaces and lobbies. */
   async function names() {
     const matrix = requireMatrix()
     const display = String(setting('displayName', '')).trim() || await matrix.displayName()
     return { space: String(setting('spaceName', '')).trim() || display, lobby: display }
   }
 
-  /**
-   * Make the person an admin of a room the bot made. Done after creation:
-   * room version 12 refuses creators in the power levels, older versions
-   * would lose the bot's own level if `users` were overridden at creation.
-   */
   async function sharePower(roomId, userId) {
     const matrix = requireMatrix()
     const current = await matrix.getState(roomId, 'm.room.power_levels') ?? {}
@@ -93,10 +56,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     await matrix.sendState(roomId, 'm.room.power_levels', '', { ...current, users: { ...(current.users ?? {}), [userId]: 100 } })
   }
 
-  /**
-   * Publish the command list in a room for clients that offer autocomplete.
-   * Rooms where the bot may not set state are left without it.
-   */
   async function publishCommands(roomId) {
     const matrix = requireMatrix()
     const { msc4332, msc4391 } = commandStates(commands, sigil)
@@ -108,7 +67,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     }
   }
 
-  /** Link a room into a Space (both directions where the bot may). */
   async function linkRoom(spaceId, roomId) {
     const matrix = requireMatrix()
     const via = [serverOf(matrix.userId)]
@@ -116,12 +74,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     await matrix.sendState(roomId, 'm.space.parent', spaceId, { via, canonical: true }).catch(() => {})
   }
 
-  /**
-   * Make a room for a person in their Space and invite them.
-   * @param userId - the person.
-   * @param name - room name.
-   * @returns the room id.
-   */
   async function createRoom(userId, name) {
     const matrix = requireMatrix()
     const spaceId = await ensureSpace(userId)
@@ -140,12 +92,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     return roomId
   }
 
-  /**
-   * The person's Space, made with its lobby when they have none.
-   * @param userId - the person.
-   * @param options - `{ lobbyId }`: a room that becomes the lobby instead of a new one.
-   * @returns the Space id.
-   */
   async function ensureSpace(userId, { lobbyId } = {}) {
     const store = getStore()
     const known = store.person(userId)?.spaces?.at(-1)
@@ -176,7 +122,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     return spaceId
   }
 
-  /** Welcome a person in their lobby and pin the help there. */
   async function greet(roomId) {
     const [eventId] = await notice(roomId, helpText())
     try {
@@ -186,11 +131,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     }
   }
 
-  /**
-   * Take a Space a person made and invited the bot to as theirs, when the bot
-   * may add rooms to it.
-   * @returns true when adopted.
-   */
   async function adoptSpace(userId, spaceId) {
     const matrix = requireMatrix()
     const store = getStore()
@@ -216,12 +156,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     return true
   }
 
-  /**
-   * A room was added to or removed from a person's Space: join a new one and
-   * make it theirs.
-   * @param spaceId - the Space.
-   * @param event - the `m.space.child` state event.
-   */
   async function onChild(spaceId, event) {
     const store = getStore()
     const owner = store.ownerOfSpace(spaceId)
@@ -241,12 +175,6 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     await publishCommands(roomId)
   }
 
-  /**
-   * A room an allowed person invited the bot to: a Space is adopted, any
-   * other room becomes theirs and goes into their Space.
-   * @param roomId - the joined room.
-   * @param userId - who invited the bot.
-   */
   async function onJoinedByInvite(roomId, userId) {
     const matrix = requireMatrix()
     const store = getStore()

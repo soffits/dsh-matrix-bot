@@ -1,4 +1,3 @@
-/** Host runtime: the Matrix connection, incoming events and the wiring of the parts. */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createModelCatalog, createPrincipalTagger, createSpool, readLive, resolveAgent } from '@soffits/dsh-plugin-sdk/channel'
@@ -17,33 +16,18 @@ import { openState } from './state.js'
 import { createTitles } from './titles.js'
 import { createTurns } from './turns.js'
 
-/** @returns a short message for any thrown value. */
 export function messageOf(error) {
   return error instanceof Error ? error.message : String(error?.message ?? error)
 }
 
-/** Shortest and longest pause before connecting again after a failure. */
 const RETRY_MIN_MS = 5_000
 const RETRY_MAX_MS = 5 * 60_000
 
-/**
- * Mount the bot.
- * @param ctx - Host plugin context.
- * @param config - live plugin configuration.
- */
 export function apply(ctx, config) {
   createBridge(ctx, config, realConnect)
 }
 
-/**
- * The bot with its Matrix side passed in, so tests can drive it with a fake.
- * @param ctx - Host plugin context.
- * @param config - live plugin configuration.
- * @param connect - `connect(options)` from `matrix.js`, or a fake with the same shape.
- */
 export function createBridge(ctx, config, connect) {
-  // The Host keeps no plugin logger output, so lines also go to the process's
-  // own output, which is where an operator reads DSH's log.
   const logger = typeof ctx.logger === 'function' ? ctx.logger('matrix') : ctx.logger
   const info = (message) => {
     logger?.info?.(message)
@@ -56,19 +40,15 @@ export function createBridge(ctx, config, connect) {
   const setting = (field, fallback) => readLive(config[field], fallback)
   const lifetime = new AbortController()
 
-  /** The connection while it runs (see `matrix.js`). */
   let matrix
   let starting
   let retryTimer
   let retryDelay = RETRY_MIN_MS
-  /** The account as configured when the running connection logged in. */
   let account
-  /** The previous connection's stop; a new one waits for it, as both would use one crypto store. */
   let stopped = Promise.resolve()
   let disposed = false
   let store
   const storeReady = openState().then((opened) => { store = opened })
-  /** Live per-room state by room id. */
   const rooms = new Map()
   const modelCatalog = createModelCatalog(ctx)
   const principals = createPrincipalTagger()
@@ -80,7 +60,6 @@ export function createBridge(ctx, config, connect) {
       await mkdir(dataDir(), { recursive: true, mode: 0o700 })
       await writeFile(join(dataDir(), 'status.json'), JSON.stringify(status, null, 2) + '\n', { mode: 0o600 })
     } catch {
-      // Diagnostics never take the runtime down.
     }
   }
 
@@ -93,7 +72,6 @@ export function createBridge(ctx, config, connect) {
     Promise.resolve().then(task).catch((error) => reportError(scope, error))
   }
 
-  /** @returns the live state of one room. */
   function roomState(roomId) {
     let room = rooms.get(roomId)
     if (room === undefined) {
@@ -150,7 +128,6 @@ export function createBridge(ctx, config, connect) {
       const sessionId = agent.session?.id ?? agent.id
       const roomId = store?.roomOfSession(sessionId)
       if (roomId === undefined) return undefined
-      // Only turns started from Matrix ask there; others ask where they started.
       return currentTurn(sessionId)?.ours === true ? roomId : undefined
     },
     send: (roomId, text) => notice(roomId, text),
@@ -158,14 +135,6 @@ export function createBridge(ctx, config, connect) {
     warn,
   })
 
-  // ---------------------------------------------------------------- sessions
-
-  /**
-   * The live agent of a room's session, creating the session when the room
-   * has none.
-   * @param roomId - room id.
-   * @param options - `{ claim }`: end the blank state of a new session at once.
-   */
   async function ensureAgent(roomId, { claim = false } = {}) {
     await storeReady
     const record = store.room(roomId)
@@ -214,17 +183,12 @@ export function createBridge(ctx, config, connect) {
   })
   const { onEvent, onInvite, onLeave } = events
 
-  // ---------------------------------------------------------- send service
-
   const service = {
     send: (request = {}) => sendToRoom(request),
     rooms: () => listRooms(),
   }
   if (typeof ctx.provide === 'function') ctx.provide(SERVICE_NAME, service)
 
-  // -------------------------------------------------------------- lifecycle
-
-  /** The login settings, or an error naming what is missing. */
   function loginSettings() {
     const homeserver = String(setting('homeserver', '')).trim()
     const userId = String(setting('userId', '')).trim()
@@ -268,7 +232,6 @@ export function createBridge(ctx, config, connect) {
       info(`running as ${connection.userId} (device ${connection.deviceId}; ${encryption.verified ? 'verified' : 'NOT verified'}, key backup ${encryption.backup ? 'on' : 'off'})`)
       await publishStatus({ state: 'running', detail: '', userId: connection.userId, deviceId: connection.deviceId, encryption, startedAt: Date.now() })
       spool.start().catch((error) => reportError('spool', error))
-      // Working reactions left by turns that ended while the bot was down.
       await reactions.resume().catch((error) => reportError('reactions', error))
     } catch (error) {
       reportError('start', error)
@@ -279,7 +242,6 @@ export function createBridge(ctx, config, connect) {
     }
   }
 
-  /** Bring the account's name and picture to the settings. */
   async function applyProfile() {
     const displayName = String(setting('displayName', '')).trim()
     const avatar = String(setting('avatar', '')).trim()
@@ -328,7 +290,6 @@ export function createBridge(ctx, config, connect) {
     await start()
   }
 
-  /** Apply a settings change: start or stop, reconnect when the login changed. */
   async function applySettings() {
     if (setting('enabled', true) === false) {
       stopRuntime()
@@ -347,7 +308,6 @@ export function createBridge(ctx, config, connect) {
     await store.clearPending(setting('allowedUsers', []).map((entry) => entry?.userId).filter(Boolean))
   }
 
-  // Requests from the `dsh-matrix` command.
   const spool = createSpool({
     dir: spoolDir(),
     ready: () => matrix !== undefined,
@@ -361,7 +321,6 @@ export function createBridge(ctx, config, connect) {
     },
   })
 
-  /** What commands may use. */
   const bridge = {
     ctx,
     setting,
@@ -390,7 +349,6 @@ export function createBridge(ctx, config, connect) {
     } catch (error) {
       reportError('session-event', error)
     }
-    // Titles change after the title service folded this event.
     if (store === undefined || store.roomOfSession(session?.id) === undefined) return
     if (event?.type === 'session/title' && event.data?.source?.kind !== 'user') fireAndForget('title', () => titles.apply(session.id))
     else if (event?.type === 'request/header') fireAndForget('title', () => titles.start(session.id))

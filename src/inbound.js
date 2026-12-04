@@ -1,30 +1,17 @@
-/**
- * Turn one incoming Matrix message into a DSH prompt: its text, its media as
- * an attachment (pictures as images, voice messages transcribed), and what it
- * replies to as metadata for the message's `source.envelope`.
- */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { transcribe, transcriptNote } from '@soffits/dsh-plugin-sdk/channel'
 import { MAX_FILE_BYTES } from './constants.js'
 import { clip } from './text.js'
 
-/** Image types the DSH attachment store takes as pictures. */
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-/** Message types that carry media. */
 const MEDIA_TYPES = new Set(['m.image', 'm.file', 'm.audio', 'm.video'])
 
-/** @returns the event a message replies to, or undefined. */
 export function replyTargetOf(content) {
   const id = content?.['m.relates_to']?.['m.in_reply_to']?.event_id
   return typeof id === 'string' ? id : undefined
 }
 
-/**
- * A message's own text: the body without the quoted fallback older clients
- * put before a reply.
- * @param content - message content.
- */
 export function ownText(content) {
   let body = String(content?.body ?? '')
   if (replyTargetOf(content) !== undefined && body.startsWith('> ')) {
@@ -36,18 +23,10 @@ export function ownText(content) {
   return body.trim()
 }
 
-/** @returns whether a message carries media. */
 export function hasMedia(content) {
   return MEDIA_TYPES.has(content?.msgtype)
 }
 
-/**
- * What a message replies to, as `envelope.replyTo` (the shape dsh-message-context reads).
- * @param target - the replied-to event, or undefined when it could not be read.
- * @param options - `{ botId, senderId, sentRecord, names }`: the bot's user id,
- *   the replying user's id, the send record the target belongs to, and names by user id.
- * @returns `{ from, sentAt, text, details }` (fields only when known), or undefined.
- */
 export function replyInfo(target, { botId, senderId, sentRecord, names = {} } = {}) {
   if (target === undefined) return undefined
   const content = target.content ?? {}
@@ -77,7 +56,6 @@ export function replyInfo(target, { botId, senderId, sentRecord, names = {} } = 
   }
 }
 
-/** @returns a safe file name for a download. */
 function fileNameOf(content, eventId) {
   const given = String(content.filename ?? content.body ?? '').split('/').pop().replace(/[^\p{L}\p{N}._ -]/gu, '_').trim()
   if (given.length > 0 && given.length <= 120) return given
@@ -85,14 +63,6 @@ function fileNameOf(content, eventId) {
   return `${eventId.replace(/[^A-Za-z0-9]/gu, '').slice(0, 24)}${extension}`
 }
 
-/**
- * Build the prompt for one message.
- * @param event - the decrypted Matrix event.
- * @param options - `{ download, mediaDir, attachments, voice, signal, warn }`:
- *   `download(content)` gives the media bytes; `mediaDir` where they are kept;
- *   `attachments` the DSH attachment store; `voice` `{ mode, language, command, ffmpeg, speech }`.
- * @returns `{ text, attachments }`.
- */
 export async function composePrompt(event, options) {
   const { download, mediaDir, attachments: store, voice, signal, warn } = options
   const content = event.content ?? {}
@@ -139,7 +109,6 @@ export async function composePrompt(event, options) {
         }
       }
     }
-    // A caption is sent as the body only when it differs from the file name.
     const caption = typeof content.filename === 'string' && content.body !== content.filename ? String(content.body ?? '').trim() : ''
     if (caption.length > 0) lines.push(caption)
   } else {

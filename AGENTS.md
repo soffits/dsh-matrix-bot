@@ -61,6 +61,7 @@ Do the work yourself, in your own session, by default: design, code, fixes and r
 - If a test can't pass, explain why in the progress file. Never loosen or move an assertion to make it green.
 - Split a file by responsibility before it grows past about 500 lines (generated code and static data excepted).
 - No dead code, commented-out code or bare `TODO`; unfinished work is in `docs/queue.md`.
+- No comments in code. Names and structure explain it; keep one only when the code cannot be understood without it, or a file header must carry it (licence, tool directive, shebang). Never add a comment that restates a line, narrates a change or describes the setup.
 - README and other public docs are for users. Notes for maintainers and agents go here or in `docs/`.
 
 ## Git
