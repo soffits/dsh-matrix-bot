@@ -275,8 +275,13 @@ export function makeHost({ config = {} } = {}) {
         return {}
       },
     },
-    subagents: { listChildren: async (parentId) => children.get(parentId) ?? [] },
-    sessionQuery: { readSurface: async (sessionId) => ({ events: agents.get(sessionId)?.session.snapshotEvents() ?? [] }) },
+    sessionQuery: {
+      readSurface: async (sessionId) => ({ events: agents.get(sessionId)?.session.snapshotEvents() ?? [] }),
+      observeSession: async (sessionId) => ({
+        projections: { values: { subagentCatalog: [...(children.get(sessionId) ?? [])] } },
+        [Symbol.dispose]() {},
+      }),
+    },
     attachments: {
       saveImage: async ({ name }) => ({ id: `img-${name}` }),
       saveFile: async ({ name }) => ({ id: `file-${name}` }),
