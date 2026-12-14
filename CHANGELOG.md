@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Runs on DeepSeek Harness 0.3 as well as 0.2: the supported range now ends below 0.4.0 instead of 0.3.0. Nothing else changed.
+
 ## 0.3.2
 
 - The `matrix_send` description the model reads no longer names the harness, so it reads the same on any harness.

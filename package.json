@@ -1,6 +1,6 @@
 {
   "name": "@soffits/dsh-matrix-bot",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Matrix bot for DeepSeek Harness: an end-to-end encrypted Matrix account, a private Space per person with one room per DSH session, streamed answers, commands, files, voice messages, tool approvals and agent questions.",
   "type": "module",
   "main": "./index.js",
@@ -33,7 +33,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.4.0-0"
   },
   "scripts": {
     "test": "NODE_ENV=test node --import ./test/home.js --test \"test/*.test.js\"",
