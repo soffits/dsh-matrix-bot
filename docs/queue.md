@@ -20,3 +20,4 @@
 - rare: a parent folder swapped between the real-path check and the open of a sent file is still followed (needs the same Unix user as the bot).
 - rare: Matrix room version 12 "additional creators" count as power level 0 when a Space is adopted.
 - rare: the end-to-end test sometimes times out at the direct-chat welcome step.
+- A failure the SDK throws as a plain object (a 502 page from the homeserver) shows as [object Object] in the log and in status.json; `messageOf` (a copy in src/app.js and one in src/events.js) should read the status code and error code.
