@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 Fixes from an outside security review (thanks to @neuhaus):
 
