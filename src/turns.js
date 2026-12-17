@@ -198,11 +198,12 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
     }
   }
 
-  async function forwardFiles(roomId, paths, quiet = false) {
+  async function forwardFiles(roomId, paths, { quiet = false, images = false } = {}) {
     const failed = []
+    const root = getStore().room(roomId)?.cwd ?? setting('cwd', process.cwd())
     for (const path of paths) {
       try {
-        await sendFiles(roomId, await checkFiles([path]))
+        await sendFiles(roomId, await checkFiles([path], { roots: [root], images }))
       } catch (error) {
         if (!quiet) failed.push(`${basename(path)}: ${messageOf(error)}`)
       }
@@ -238,7 +239,7 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
         for (const part of rest) await sendText(roomId, part)
       }
       const images = localImagePaths(text)
-      if (images.length > 0) await forwardFiles(roomId, images, true)
+      if (images.length > 0) await forwardFiles(roomId, images, { quiet: true, images: true })
       await publishStatus({ lastReplyAt: Date.now() })
       return
     }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createBridge } from '../src/app.js'
@@ -352,6 +352,34 @@ test('a message during a running turn is steered into it with 👀', async () =>
   const second = await m.message(roomId, 'also this')
   assert.equal(host.prompts[1].mode, 'steer')
   assert.deepEqual(reactionsOn(m, second), ['👀'])
+  host.dispose()
+})
+
+test('an agent can only send files inside its workspace and inline images must be real images', async () => {
+  const workspace = await mkdtemp(join(process.env.DSH_HOME, 'workspace-'))
+  const { host, m } = await start({ config: { cwd: workspace } })
+  const roomId = await firstContact(m)
+  await m.message(roomId, 'hello')
+  const { sessionId, requestId } = host.prompts[0]
+  const inside = join(workspace, 'report.txt')
+  await writeFile(inside, 'report')
+  const outside = join(process.env.DSH_HOME, 'secret.png')
+  await writeFile(outside, 'secret')
+  const link = join(workspace, 'link.txt')
+  await symlink(outside, link)
+  const png = join(workspace, 'chart.png')
+  await writeFile(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))
+  const fake = join(workspace, 'fake.png')
+  await writeFile(fake, 'not a picture')
+  await host.service().send({ to: roomId, files: [inside], from: { sessionId } })
+  assert.ok(messages(m, roomId).some((event) => event.content.msgtype === 'm.file' && event.content.body === 'report.txt'))
+  await assert.rejects(host.service().send({ to: roomId, files: [outside], from: { sessionId } }), /outside the session workspace/u)
+  await assert.rejects(host.service().send({ to: roomId, files: [link], from: { sessionId } }), /outside the session workspace/u)
+  runTurn(host, sessionId, 1, { requestId, answer: `![a](${outside})\n![b](${fake})\n![c](${png})` })
+  await until(() => messages(m, roomId).some((event) => event.content.msgtype === 'm.image' && event.content.body === 'chart.png'), 'the inline image')
+  await settle(30)
+  const images = messages(m, roomId).filter((event) => event.content.msgtype === 'm.image').map((event) => event.content.body)
+  assert.deepEqual(images, ['chart.png'])
   host.dispose()
 })
 

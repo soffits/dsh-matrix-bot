@@ -10,7 +10,7 @@ export const SEND_SCHEMA = {
   properties: {
     room: { type: 'string', description: 'Matrix room id (starts with !); each message from a room names it in its sender notice, and !id in the room shows it.' },
     text: { type: 'string', description: 'Message text in Markdown.' },
-    files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to send.' },
+    files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files inside this session\'s workspace to send.' },
     reply_to: { type: 'string', description: 'Event id to reply to (or to react to, with reaction).' },
     reaction: { type: 'string', description: 'An emoji to react to reply_to with instead of sending a message.' },
   },

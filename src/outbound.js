@@ -1,5 +1,6 @@
-import { readFile, stat } from 'node:fs/promises'
-import { basename, extname, isAbsolute } from 'node:path'
+import { constants } from 'node:fs'
+import { open, realpath } from 'node:fs/promises'
+import { basename, extname, isAbsolute, relative, sep } from 'node:path'
 import { MAX_FILE_BYTES } from './constants.js'
 import { splitText, toHtml } from './text.js'
 
@@ -41,6 +42,23 @@ export function editContent(eventId, text, options = {}) {
   }
 }
 
+function insideRoot(root, path) {
+  const rel = relative(root, path)
+  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+function looksLikeImage(head) {
+  if (head.length >= 8 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 && head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a) return true
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return true
+  const ascii = head.subarray(0, 6).toString('latin1')
+  if (ascii === 'GIF87a' || ascii === 'GIF89a') return true
+  return head.length >= 12 && head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP'
+}
+
+function openFlags() {
+  return constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
+}
+
 export function createOutbound({ requireMatrix, roomState, reportError, messageOf }) {
   function queueOut(roomId, task) {
     const room = roomState(roomId)
@@ -62,14 +80,38 @@ export function createOutbound({ requireMatrix, roomState, reportError, messageO
     return requireMatrix().sendEvent(roomId, 'm.room.message', editContent(eventId, text, options))
   }
 
-  async function checkFiles(paths) {
+  async function checkFiles(paths, { roots, images = false } = {}) {
+    const allowed = roots === undefined
+      ? undefined
+      : (await Promise.all(roots.map((root) => realpath(root).catch(() => undefined)))).filter((root) => root !== undefined)
     const files = []
     for (const path of paths) {
       if (!isAbsolute(path)) throw finalError(`File paths must be absolute: ${path}`)
-      const info = await stat(path).catch((error) => { throw finalError(`${path}: ${messageOf(error)}`) })
-      if (!info.isFile()) throw finalError(`${path} is not a file`)
-      if (info.size > MAX_FILE_BYTES) throw finalError(`${path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
-      files.push({ path, name: basename(path), size: info.size })
+      const real = await realpath(path).catch((error) => { throw finalError(`${path}: ${messageOf(error)}`) })
+      if (allowed !== undefined && !allowed.some((root) => insideRoot(root, real))) {
+        throw finalError(`${path} is outside the session workspace`)
+      }
+      let handle
+      try {
+        handle = await open(real, openFlags())
+      } catch (error) {
+        throw finalError(`${path}: ${messageOf(error)}`)
+      }
+      try {
+        const info = await handle.stat()
+        if (!info.isFile()) throw finalError(`${path} is not a file`)
+        if (info.size > MAX_FILE_BYTES) throw finalError(`${path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
+        if (images) {
+          const head = Buffer.alloc(12)
+          const { bytesRead } = await handle.read(head, 0, head.length, 0)
+          if (mediaKind(real).msgtype !== 'm.image' || !looksLikeImage(head.subarray(0, bytesRead))) {
+            throw finalError(`${basename(path)} is not an image`)
+          }
+        }
+        files.push({ path: real, name: basename(real), size: info.size })
+      } finally {
+        await handle.close()
+      }
     }
     return files
   }
@@ -78,9 +120,25 @@ export function createOutbound({ requireMatrix, roomState, reportError, messageO
     const matrix = requireMatrix()
     const ids = []
     for (const file of files) {
+      let handle
+      try {
+        handle = await open(file.path, openFlags())
+      } catch (error) {
+        throw finalError(`${file.path}: ${messageOf(error)}`)
+      }
+      let data
+      try {
+        const info = await handle.stat()
+        if (!info.isFile()) throw finalError(`${file.path} is not a file`)
+        if (info.size > MAX_FILE_BYTES) throw finalError(`${file.path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
+        data = await handle.readFile()
+        if (data.length > MAX_FILE_BYTES) throw finalError(`${file.path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
+      } finally {
+        await handle.close()
+      }
       const { mimetype, msgtype } = mediaKind(file.path)
-      const media = await matrix.upload(roomId, await readFile(file.path), { name: file.name, mimetype })
-      ids.push(await matrix.sendEvent(roomId, 'm.room.message', { msgtype, body: file.name, filename: file.name, info: { mimetype, size: file.size }, ...media }))
+      const media = await matrix.upload(roomId, data, { name: file.name, mimetype })
+      ids.push(await matrix.sendEvent(roomId, 'm.room.message', { msgtype, body: file.name, filename: file.name, info: { mimetype, size: data.length }, ...media }))
     }
     return ids
   }

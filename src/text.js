@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import { MAX_MESSAGE_TEXT } from './constants.js'
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true })
+const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp)$/iu
 
 export function localImagePaths(markdown) {
   const found = []
@@ -22,7 +23,7 @@ export function localImagePaths(markdown) {
           continue
         }
       }
-      if (target.startsWith('/') && !found.includes(target)) found.push(target)
+      if (target.startsWith('/') && IMAGE_PATH.test(target) && !found.includes(target)) found.push(target)
     }
   }
   return found

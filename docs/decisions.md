@@ -42,6 +42,7 @@
 - Replies stream: the first text of a turn is sent as a message and later text edits it (`m.replace`), at most every 2 s, with the full answer as the last edit. Matrix clients show edits in place, so this is the counterpart of Telegram's streamed drafts. A typing notice runs while the turn works.
 - Messages, state events and redactions wait out a rate limit (429) for the time the server asks, up to 8 tries. Synapse allows 0.2 messages a second after a burst of 10 by default, and edits, reactions and redactions count, so a streamed answer reaches it. Other failures are not retried, since a send whose answer was lost may have arrived.
 - Messages longer than one event allows are split; the HTML part counts against the size, as the event is encrypted whole.
+- Files sent from a session are confined to that session's workspace; inline image paths in answers must also have an image extension and image bytes and live there.
 - Working signs are reactions, as in the Delta Chat bot: ⏳ when a message is taken, 👀 when it is steered into a running turn, redacted once the answer is out. Read receipts go back only after a message reached DSH.
 - Edits to a sent message are not new prompts (rel_type `m.replace` is ignored).
 
