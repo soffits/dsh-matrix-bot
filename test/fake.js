@@ -277,6 +277,7 @@ export function makeHost({ config = {} } = {}) {
     },
     sessionQuery: {
       readSurface: async (sessionId) => ({ events: agents.get(sessionId)?.session.snapshotEvents() ?? [] }),
+      listSessions: async () => [...agents.values()].map((agent) => ({ header: { id: agent.session.id, cwd: agent.session.header.cwd, createdAt: 0 } })),
       observeSession: async (sessionId) => ({
         projections: { values: { subagentCatalog: [...(children.get(sessionId) ?? [])] } },
         [Symbol.dispose]() {},

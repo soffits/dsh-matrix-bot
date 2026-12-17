@@ -163,6 +163,50 @@ test('strangers are ignored and their invites turned down; allowed people only c
   host.dispose()
 })
 
+test('one allowed person cannot list, switch to or start in another person\'s session workspace', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'secret task')
+  const { sessionId } = host.prompts[0]
+  const roomB = '!b:hs.example'
+  await m.invite(roomB, OTHER, { direct: true })
+  await until(() => m.state.has(`${roomB}\u0000m.room.pinned_events\u0000`), 'the welcome in the other room')
+  await m.message(roomB, '!sessions', { sender: OTHER })
+  const list = bodies(m, roomB).at(-1)
+  assert.match(list, /Workspaces:/u)
+  assert.doesNotMatch(list, /\/work\/one|Matrix-Tester/u)
+  assert.match(list, /\/work\/two/u)
+  const before = host.prompts.length
+  await m.message(roomB, '!sessions 1 1', { sender: OTHER })
+  assert.match(bodies(m, roomB).at(-1), /No session 1/u)
+  assert.equal(host.prompts.length, before)
+  await m.message(roomB, '!workspace 1', { sender: OTHER })
+  assert.match(bodies(m, roomB).at(-1), /new session in two/u)
+  await m.message(roomA, 'still mine')
+  assert.equal(host.prompts.at(-1).sessionId, sessionId)
+  host.dispose()
+})
+
+test('switching to a session that is running in another room is refused', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'long task')
+  const { sessionId } = host.prompts[0]
+  host.agents.get(sessionId).status = 'running'
+  const roomC = '!c:hs.example'
+  await m.invite(roomC, TESTER)
+  await until(() => m.state.has(`${roomC}\u0000${MSC4391_DESCRIPTION}\u0000model`), 'the command list in the second room')
+  await m.message(roomC, '!sessions')
+  assert.match(bodies(m, roomC).at(-1), /one \(\/work\/one\)/u)
+  await m.message(roomC, '!sessions 1')
+  assert.match(bodies(m, roomC).at(-1), /1\. /u)
+  await m.message(roomC, '!sessions 1 1')
+  assert.match(bodies(m, roomC).at(-1), /running/u)
+  await m.message(roomC, 'own task')
+  assert.notEqual(host.prompts.at(-1).sessionId, sessionId)
+  host.dispose()
+})
+
 test('history from before the bot first started is not taken as new', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)

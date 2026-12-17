@@ -224,6 +224,23 @@ test('state binds one room per session, finds Space owners and keeps send record
   assert.equal(reopened.ownerOfSpace('!s2:x'), '@p:x')
 })
 
+test('a session belongs to the room owner and cannot be bound by another person', async () => {
+  const store = await openState(join(await mkdtemp(join(tmpdir(), 'state-')), 'state.json'))
+  await store.describeRoom('!a:x', { owner: '@a:x' })
+  await store.describeRoom('!a2:x', { owner: '@a:x' })
+  await store.describeRoom('!b:x', { owner: '@b:x' })
+  await store.bind('!a:x', { sessionId: 's1', cwd: '/work/a' })
+  assert.equal(store.sessionOwner('s1'), '@a:x')
+  assert.deepEqual(store.workspaceOwners('/work/a'), ['@a:x'])
+  await assert.rejects(store.bind('!b:x', { sessionId: 's1', cwd: '/work/a' }), /belongs to another person/u)
+  assert.equal(store.roomOfSession('s1'), '!a:x')
+  await store.bind('!a2:x', { sessionId: 's1', cwd: '/work/a' })
+  assert.equal(store.roomOfSession('s1'), '!a2:x')
+  const reopened = await openState(store.path)
+  assert.equal(reopened.sessionOwner('s1'), '@a:x')
+  assert.deepEqual(reopened.workspaceOwners('/work/a'), ['@a:x'])
+})
+
 test('room session titles keep the Matrix-<person>-<task> form', async () => {
   const { roomTitle, syncTitle, taskOf } = await import('../src/titles.js')
   assert.equal(roomTitle('Alex', 'Plan the trip'), 'Matrix-Alex-Plan the trip')

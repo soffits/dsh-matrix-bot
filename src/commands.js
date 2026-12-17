@@ -84,6 +84,16 @@ function isRunning(agent) {
   return agent !== undefined && agent.status !== undefined && agent.status !== 'idle'
 }
 
+function canUseSession(bridge, userId, sessionId) {
+  const owner = bridge.store().sessionOwner(sessionId)
+  return owner === undefined || owner === userId
+}
+
+function canUseWorkspace(bridge, userId, path) {
+  const owners = bridge.store().workspaceOwners(path)
+  return owners.length === 0 || owners.includes(userId)
+}
+
 async function refuseWhileRunning(bridge, roomId, what) {
   if (!isRunning(liveAgent(bridge, roomId))) return false
   await bridge.notice(roomId, `Stop the running turn first (!stop), then ${what}.`)
@@ -224,8 +234,8 @@ const HANDLERS = {
     await bridge.notice(roomId, text ?? 'Subagents are not available in this DSH.')
   },
 
-  async sessions(bridge, { roomId }, args) {
-    const workspaces = listWorkspaces(bridge.ctx).slice(0, LIST_LIMIT)
+  async sessions(bridge, { roomId, sender }, args) {
+    const workspaces = listWorkspaces(bridge.ctx).filter((workspace) => canUseWorkspace(bridge, sender.userId, workspace.path)).slice(0, LIST_LIMIT)
     const [first, second] = args.split(/\s+/u).filter(Boolean)
     if (first === undefined) {
       if (workspaces.length === 0) {
@@ -246,7 +256,9 @@ const HANDLERS = {
       await bridge.notice(roomId, `No workspace ${first}; !sessions lists them.`)
       return
     }
-    const records = await sessionsInWorkspace(bridge.ctx, workspace, LIST_LIMIT, bridge.signal)
+    const records = (await sessionsInWorkspace(bridge.ctx, workspace, LIST_LIMIT * 10, bridge.signal))
+      .filter((record) => canUseSession(bridge, sender.userId, record.header.id))
+      .slice(0, LIST_LIMIT)
     if (second === undefined) {
       const store = bridge.store()
       const lines = [`Sessions in ${workspace.title || basename(workspace.path)}:`, '0. New session']
@@ -272,6 +284,11 @@ const HANDLERS = {
       return
     }
     const sessionId = record.header.id
+    const target = bridge.ctx.get('agents')?.get(sessionId)
+    if (isRunning(target) || bridge.currentTurn(sessionId) !== undefined) {
+      await bridge.notice(roomId, 'That session is running. Stop its turn first, then switch sessions.')
+      return
+    }
     await bridge.store().bind(roomId, { sessionId, cwd: record.header.cwd ?? workspace.path })
     await bridge.ensureAgent(roomId)
     await bridge.notice(roomId, `✅ This room now continues: ${await sessionTitle(bridge.ctx, sessionId, record.header)}`)

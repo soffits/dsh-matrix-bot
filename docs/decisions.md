@@ -32,7 +32,7 @@
 - A room inside a person's Space is one of that person's sessions: only that person's messages count there, others are ignored. A room the person creates in their Space is joined when it appears as a child (`m.space.child`) from that person, or when they invite the bot; `new` makes one from any client. A Space already belonging to one person is never adopted for another.
 - One person's room claims and Space adoptions run one at a time: an invite and the message already waiting in that room both claim it, and side by side they made two Spaces.
 - Any other room an allowed person invites the bot to (a direct chat or not) becomes that person's room and is added to their Space.
-- One room is one session; the room → session map lives in `state.json`.
+- One room is one session; the room → session map lives in `state.json`. Sessions and workspaces remember the room owner that first used them; `!sessions` never lists or binds another person's session or workspace.
 
 ## Messages
 
