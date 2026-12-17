@@ -200,10 +200,9 @@ export function createTurns({ ctx, getStore, isRunning, setting, outbound, react
 
   async function forwardFiles(roomId, paths, { quiet = false, images = false } = {}) {
     const failed = []
-    const root = getStore().room(roomId)?.cwd ?? setting('cwd', process.cwd())
     for (const path of paths) {
       try {
-        await sendFiles(roomId, await checkFiles([path], { roots: [root], images }))
+        await sendFiles(roomId, await checkFiles([path], { images }))
       } catch (error) {
         if (!quiet) failed.push(`${basename(path)}: ${messageOf(error)}`)
       }

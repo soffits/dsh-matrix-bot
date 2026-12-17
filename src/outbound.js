@@ -42,9 +42,9 @@ export function editContent(eventId, text, options = {}) {
   }
 }
 
-function insideRoot(root, path) {
+function within(root, path) {
   const rel = relative(root, path)
-  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
 function looksLikeImage(head) {
@@ -59,7 +59,7 @@ function openFlags() {
   return constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
 }
 
-export function createOutbound({ requireMatrix, roomState, reportError, messageOf }) {
+export function createOutbound({ requireMatrix, roomState, reportError, messageOf, secretPaths = () => [] }) {
   function queueOut(roomId, task) {
     const room = roomState(roomId)
     const run = room.out.catch(() => {}).then(task)
@@ -80,17 +80,13 @@ export function createOutbound({ requireMatrix, roomState, reportError, messageO
     return requireMatrix().sendEvent(roomId, 'm.room.message', editContent(eventId, text, options))
   }
 
-  async function checkFiles(paths, { roots, images = false } = {}) {
-    const allowed = roots === undefined
-      ? undefined
-      : (await Promise.all(roots.map((root) => realpath(root).catch(() => undefined)))).filter((root) => root !== undefined)
+  async function checkFiles(paths, { images = false } = {}) {
+    const secrets = (await Promise.all(secretPaths().map((secret) => realpath(secret).catch(() => undefined)))).filter((secret) => secret !== undefined)
     const files = []
     for (const path of paths) {
       if (!isAbsolute(path)) throw finalError(`File paths must be absolute: ${path}`)
       const real = await realpath(path).catch((error) => { throw finalError(`${path}: ${messageOf(error)}`) })
-      if (allowed !== undefined && !allowed.some((root) => insideRoot(root, real))) {
-        throw finalError(`${path} is outside the session workspace`)
-      }
+      if (secrets.some((secret) => within(secret, real))) throw finalError(`${path} holds the bot's own login or state and is never sent`)
       let handle
       try {
         handle = await open(real, openFlags())

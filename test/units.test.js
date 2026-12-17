@@ -191,7 +191,7 @@ test('the matrix_send tool needs a session and sends as that session', async () 
   assert.deepEqual(sent, [{ to: '!r:x', text: 'hi', files: ['/w/a.png'], from: { sessionId: 's1', label: 'session s1' } }])
 })
 
-test('session files stay inside the workspace and inline images must be real images', async () => {
+test('the bot\'s own secrets are never sent and inline images must be real images', async () => {
   const root = await mkdtemp(join(tmpdir(), 'files-'))
   const workspace = join(root, 'ws')
   await mkdir(workspace)
@@ -202,8 +202,12 @@ test('session files stay inside the workspace and inline images must be real ima
   await writeFile(fake, 'not a picture')
   const outside = join(root, 'secret.png')
   await writeFile(outside, png)
+  const secretDir = join(root, 'account')
+  await mkdir(secretDir)
+  const secret = join(secretDir, 'session.json')
+  await writeFile(secret, '{}')
   const link = join(workspace, 'link.png')
-  await symlink(outside, link)
+  await symlink(secret, link)
   const big = join(workspace, 'big.bin')
   const handle = await openFile(big, 'w')
   await handle.truncate(MAX_FILE_BYTES + 1)
@@ -213,12 +217,14 @@ test('session files stay inside the workspace and inline images must be real ima
     roomState: () => ({ out: Promise.resolve() }),
     reportError: () => {},
     messageOf: (error) => error?.message ?? String(error),
+    secretPaths: () => [secretDir],
   })
-  assert.deepEqual(await outbound.checkFiles([inside], { roots: [workspace], images: true }), [{ path: await realpath(inside), name: 'pic.png', size: png.length }])
-  await assert.rejects(outbound.checkFiles([outside], { roots: [workspace] }), /outside the session workspace/u)
-  await assert.rejects(outbound.checkFiles([link], { roots: [workspace], images: true }), /outside the session workspace/u)
-  await assert.rejects(outbound.checkFiles([fake], { roots: [workspace], images: true }), /not an image/u)
-  await assert.rejects(outbound.checkFiles([big], { roots: [workspace] }), /larger than/u)
+  assert.deepEqual(await outbound.checkFiles([inside], { images: true }), [{ path: await realpath(inside), name: 'pic.png', size: png.length }])
+  assert.equal((await outbound.checkFiles([outside]))[0].name, 'secret.png')
+  await assert.rejects(outbound.checkFiles([secret]), /never sent/u)
+  await assert.rejects(outbound.checkFiles([link], { images: true }), /never sent/u)
+  await assert.rejects(outbound.checkFiles([fake], { images: true }), /not an image/u)
+  await assert.rejects(outbound.checkFiles([big]), /larger than/u)
 })
 
 test('a picture becomes a prompt with the file kept on disk and an image attachment', async () => {

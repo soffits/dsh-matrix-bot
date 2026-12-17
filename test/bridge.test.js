@@ -355,7 +355,7 @@ test('a message during a running turn is steered into it with 👀', async () =>
   host.dispose()
 })
 
-test('an agent can only send files inside its workspace and inline images must be real images', async () => {
+test('the bot never sends its own state and inline images must be real images', async () => {
   const workspace = await mkdtemp(join(process.env.DSH_HOME, 'workspace-'))
   const { host, m } = await start({ config: { cwd: workspace } })
   const roomId = await firstContact(m)
@@ -373,13 +373,18 @@ test('an agent can only send files inside its workspace and inline images must b
   await writeFile(fake, 'not a picture')
   await host.service().send({ to: roomId, files: [inside], from: { sessionId } })
   assert.ok(messages(m, roomId).some((event) => event.content.msgtype === 'm.file' && event.content.body === 'report.txt'))
-  await assert.rejects(host.service().send({ to: roomId, files: [outside], from: { sessionId } }), /outside the session workspace/u)
-  await assert.rejects(host.service().send({ to: roomId, files: [link], from: { sessionId } }), /outside the session workspace/u)
+  await host.service().send({ to: roomId, files: [outside], from: { sessionId } })
+  assert.ok(messages(m, roomId).some((event) => event.content.body === 'secret.png'))
+  const stateFile = join(process.env.DSH_HOME, 'matrix', 'state.json')
+  const stateLink = join(workspace, 'state-link.json')
+  await symlink(stateFile, stateLink)
+  await assert.rejects(host.service().send({ to: roomId, files: [stateFile], from: { sessionId } }), /never sent/u)
+  await assert.rejects(host.service().send({ to: roomId, files: [stateLink], from: { sessionId } }), /never sent/u)
   runTurn(host, sessionId, 1, { requestId, answer: `![a](${outside})\n![b](${fake})\n![c](${png})` })
   await until(() => messages(m, roomId).some((event) => event.content.msgtype === 'm.image' && event.content.body === 'chart.png'), 'the inline image')
   await settle(30)
   const images = messages(m, roomId).filter((event) => event.content.msgtype === 'm.image').map((event) => event.content.body)
-  assert.deepEqual(images, ['chart.png'])
+  assert.deepEqual(images, ['secret.png', 'chart.png'])
   host.dispose()
 })
 

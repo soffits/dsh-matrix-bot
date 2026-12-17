@@ -27,20 +27,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     if (record.owner !== owner) throw finalError('This session cannot send into another person\'s room.')
   }
 
-  async function sessionWorkspace(sessionId) {
-    const store = getStore()
-    const roomId = store?.roomOfSession(sessionId)
-    const bound = roomId === undefined ? undefined : store.room(roomId)?.cwd
-    if (typeof bound === 'string' && bound.length > 0) return bound
-    try {
-      const agent = await resolveAgent(ctx, sessionId)
-      const cwd = agent?.session?.header?.cwd
-      return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
-    } catch {
-      return undefined
-    }
-  }
-
   async function sendToRoom(request) {
     await storeReady
     const store = getStore()
@@ -66,13 +52,7 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     if (delivered && paths.length === 0) {
       throw finalError('This session is bound to that room and its answer is delivered there when the turn ends: write the text in your answer instead of sending it.')
     }
-    let roots
-    if (paths.length > 0 && typeof from.sessionId === 'string' && from.sessionId.length > 0) {
-      const root = await sessionWorkspace(from.sessionId)
-      if (root === undefined) throw finalError('The sending session has no workspace, so it cannot send files.')
-      roots = [root]
-    }
-    const files = await checkFiles(paths, { roots })
+    const files = await checkFiles(paths)
     const eventIds = await queueOut(roomId, async () => {
       const ids = text.length > 0 ? await sendText(roomId, text, { replyTo }) : []
       ids.push(...await sendFiles(roomId, files))

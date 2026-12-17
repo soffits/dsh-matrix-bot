@@ -90,7 +90,8 @@ export function createBridge(ctx, config, connect) {
   const isRunning = () => matrix !== undefined
   const getStore = () => store
 
-  const outbound = createOutbound({ requireMatrix, roomState, reportError, messageOf })
+  const secretPaths = () => [join(dataDir(), 'account'), join(dataDir(), 'state.json'), spoolDir(), String(setting('passwordFile', '')).trim(), String(setting('recoveryKeyFile', '')).trim() || join(dataDir(), 'recovery-key')].filter(Boolean)
+  const outbound = createOutbound({ requireMatrix, roomState, reportError, messageOf, secretPaths })
   const { notice, queueOut, sendText } = outbound
   const reactions = createReactions({ ctx, getStore, outbound, isRunning, reportError })
   const turns = createTurns({
