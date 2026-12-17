@@ -14,3 +14,9 @@
 - Room upgrades (tombstones) are not followed: the new room gets a new session only when the person invites the bot, and the old session stays bound to the old room.
 - Switching `userId` to another account keeps one `account/` directory: the new account starts from the old one's sync position, and old per-device crypto stores stay on disk.
 - rare: lobby session placeholder title reads "Matrix-Ana-Matrix room" (prefix and room label both say Matrix); trim one.
+- Anyone can command the bot from any device of an allowed person's account; an option to accept commands only from cross-signed devices would make the bridge safer as a remote control for full-access sessions.
+- rare: the owner remembered for each session and workspace is never forgotten, even after its room is gone.
+- rare: a received file is held in memory whole before its real size is checked.
+- rare: a parent folder swapped between the real-path check and the open of a sent file is still followed (needs the same Unix user as the bot).
+- rare: Matrix room version 12 "additional creators" count as power level 0 when a Space is adopted.
+- rare: the end-to-end test sometimes times out at the direct-chat welcome step.
