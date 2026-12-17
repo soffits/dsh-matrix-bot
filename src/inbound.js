@@ -27,12 +27,12 @@ export function hasMedia(content) {
   return MEDIA_TYPES.has(content?.msgtype)
 }
 
-export function replyInfo(target, { botId, senderId, sentRecord, names = {} } = {}) {
+export function replyInfo(target, { botId, senderId, sentRecord, names = {}, trusted = true } = {}) {
   if (target === undefined) return undefined
   const content = target.content ?? {}
   const details = []
-  let text = hasMedia(content) ? undefined : ownText(content)
-  if (hasMedia(content)) details.push(`contains ${content.msgtype.slice(2)} "${content.body ?? ''}"`)
+  let text = hasMedia(content) || !trusted ? undefined : ownText(content)
+  if (hasMedia(content) && trusted) details.push(`contains ${content.msgtype.slice(2)} "${content.body ?? ''}"`)
   let from
   if (target.sender === botId) {
     from = { role: 'assistant' }

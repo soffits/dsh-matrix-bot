@@ -48,7 +48,7 @@ Invite the bot to a direct chat. It makes you a private Space (named after the b
 - If you made a Space yourself, invite the bot to it and it adopts it instead, as long as it may add rooms there (it tells you which power level it needs if not).
 - Each person gets their own Space; one person's rooms never answer another.
 
-Only people in `allowedUsers` get replies; everyone else is ignored, and their invites are turned down. `dsh-matrix status` lists who was ignored, and `dsh-matrix allow '@alex:example.org' --name Alex` adds someone through DSH's configuration editor.
+Only people in `allowedUsers` get replies; everyone else is ignored, and their invites are turned down. Treat everyone in `allowedUsers` as fully trusted with the DSH host: any device of their account can command the bot, choose a workspace and its access mode, and receive its answers. `dsh-matrix status` lists who was ignored, and `dsh-matrix allow '@alex:example.org' --name Alex` adds someone through DSH's configuration editor.
 
 While a turn runs, the bot shows it is typing, and your message gets ⏳ (or 👀 when it went into the running turn). The answer appears as one message that grows as it is written. Turns started elsewhere, such as the Web UI or a scheduled task, are shown in the room too unless `mirrorTurns` is off.
 
@@ -95,7 +95,8 @@ Agents get the `matrix_send` tool. Other plugins can use the `matrixRooms` servi
 | Setting | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Run the bot with this profile |
-| `homeserver`, `userId`, `passwordFile` | | The bot's account |
+| `homeserver`, `userId`, `passwordFile` | | The bot's account; `homeserver` must be HTTPS |
+| `allowInsecureHttp` | `false` | Allow a plain `http://` homeserver, for local test servers only |
 | `recoveryKeyFile` | `$DSH_HOME/matrix/recovery-key` | Where the recovery key is written, and read on a new device |
 | `deviceName` | `DSH` | Name of the bot's device |
 | `displayName`, `avatar` | | The bot's name and picture; empty keeps them |

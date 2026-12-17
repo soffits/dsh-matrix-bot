@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -45,16 +46,27 @@ export async function readSecret(path) {
   }
 }
 
+export function checkedHomeserver(homeserver, allowInsecureHttp = false) {
+  let url
+  try {
+    url = new URL(homeserver)
+  } catch {
+    throw new Error('homeserver must be a valid URL')
+  }
+  if (url.protocol === 'https:') return homeserver
+  if (url.protocol === 'http:' && allowInsecureHttp === true) return homeserver
+  throw new Error('homeserver must use https (set allowInsecureHttp to allow plain http)')
+}
+
 export async function writeSecret(path, value) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  const temporary = `${path}.${process.pid}.tmp`
-  await writeFile(temporary, `${value}\n`, { mode: 0o600 })
-  await chmod(temporary, 0o600)
+  const temporary = `${path}.${randomUUID()}.tmp`
+  await writeFile(temporary, `${value}\n`, { mode: 0o600, flag: 'wx' })
   await rename(temporary, path)
 }
 
-export async function passwordLogin({ homeserver, userId, password, deviceName, deviceId }) {
-  const response = await fetch(new URL('/_matrix/client/v3/login', homeserver), {
+export async function passwordLogin({ homeserver, userId, password, deviceName, deviceId, allowInsecureHttp }) {
+  const response = await fetch(new URL('/_matrix/client/v3/login', checkedHomeserver(homeserver, allowInsecureHttp)), {
     method: 'POST',
     redirect: 'error',
     headers: { 'content-type': 'application/json' },
@@ -71,7 +83,7 @@ export async function passwordLogin({ homeserver, userId, password, deviceName, 
   return { userId: body.user_id, deviceId: body.device_id, accessToken: body.access_token }
 }
 
-export async function loadLogin({ dir, homeserver, userId, passwordFile, deviceName, renew, info }) {
+export async function loadLogin({ dir, homeserver, userId, passwordFile, deviceName, renew, info, allowInsecureHttp }) {
   const path = join(dir, 'session.json')
   let stored
   try {
@@ -83,7 +95,7 @@ export async function loadLogin({ dir, homeserver, userId, passwordFile, deviceN
   if (same && !renew) return stored
   const password = await readSecret(passwordFile)
   if (password === undefined) throw new Error(`no password in passwordFile (${passwordFile || 'not set'})`)
-  const login = await passwordLogin({ homeserver, userId, password, deviceName, deviceId: same ? stored.deviceId : undefined })
+  const login = await passwordLogin({ homeserver, userId, password, deviceName, deviceId: same ? stored.deviceId : undefined, allowInsecureHttp })
   const record = { homeserver, account: userId, ...login }
   await writeSecret(path, JSON.stringify(record, null, 2))
   info(`logged in as ${record.userId} on device ${record.deviceId}`)

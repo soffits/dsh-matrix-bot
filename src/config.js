@@ -3,6 +3,7 @@ import z from '@deepseek-ai/schemastery'
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
   homeserver: z.string().default('').volatile(),
+  allowInsecureHttp: z.boolean().default(false).volatile(),
   userId: z.string().default('').volatile(),
   passwordFile: z.string().default('').volatile(),
   recoveryKeyFile: z.string().default('').volatile(),

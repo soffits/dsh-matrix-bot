@@ -1,10 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createModelCatalog, createPrincipalTagger, createSpool, readLive, resolveAgent } from '@soffits/dsh-plugin-sdk/channel'
 import { COMMANDS, SIGIL, helpText } from './commands.js'
 import { dataDir, name, SERVICE_NAME, spoolDir } from './constants.js'
 import { createEvents } from './events.js'
-import { connect as realConnect } from './matrix.js'
+import { checkedHomeserver, connect as realConnect } from './matrix.js'
 import { createOperations } from './operations.js'
 import { createOutbound } from './outbound.js'
 import { createPrompts } from './prompts.js'
@@ -58,6 +58,7 @@ export function createBridge(ctx, config, connect) {
     status = { ...status, ...patch, updatedAt: new Date().toISOString() }
     try {
       await mkdir(dataDir(), { recursive: true, mode: 0o700 })
+      await chmod(dataDir(), 0o700)
       await writeFile(join(dataDir(), 'status.json'), JSON.stringify(status, null, 2) + '\n', { mode: 0o600 })
     } catch {
     }
@@ -195,8 +196,9 @@ export function createBridge(ctx, config, connect) {
     const passwordFile = String(setting('passwordFile', '')).trim()
     const missing = [!homeserver && 'homeserver', !userId && 'userId', !passwordFile && 'passwordFile'].filter(Boolean)
     if (missing.length > 0) throw new Error(`set ${missing.join(', ')} in the plugin settings`)
+    const allowInsecureHttp = setting('allowInsecureHttp', false) === true
     const recoveryKeyFile = String(setting('recoveryKeyFile', '')).trim() || join(dataDir(), 'recovery-key')
-    return { homeserver, userId, passwordFile, recoveryKeyFile, deviceName: String(setting('deviceName', 'DSH')) }
+    return { homeserver: checkedHomeserver(homeserver, allowInsecureHttp), userId, passwordFile, recoveryKeyFile, deviceName: String(setting('deviceName', 'DSH')), allowInsecureHttp }
   }
 
   async function startRuntime() {
