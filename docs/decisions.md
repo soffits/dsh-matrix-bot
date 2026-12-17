@@ -33,6 +33,7 @@
 - One person's room claims and Space adoptions run one at a time: an invite and the message already waiting in that room both claim it, and side by side they made two Spaces.
 - Any other room an allowed person invites the bot to (a direct chat or not) becomes that person's room and is added to their Space.
 - One room is one session; the room → session map lives in `state.json`. Sessions and workspaces remember the room owner that first used them; `!sessions` never lists or binds another person's session or workspace.
+- A session's `matrix_send` tool and `matrixRooms` sends reach only rooms owned by the same person; room listing through the service needs a session and returns only that person's rooms.
 
 ## Messages
 

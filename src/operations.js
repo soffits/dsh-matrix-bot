@@ -13,6 +13,20 @@ export function allowedEntry(allowed, userId) {
 export function createOperations({ ctx, getStore, storeReady, requireMatrix, getMatrix, getStatus, setting, outbound, currentTurn, reportError, messageOf }) {
   const { queueOut, sendText, sendFiles, checkFiles, react, redact } = outbound
 
+  function ownerOfSession(store, sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
+    const roomId = store.roomOfSession(sessionId)
+    return roomId === undefined ? undefined : store.room(roomId)?.owner
+  }
+
+  function authorizeSender(store, record, from) {
+    const sessionId = typeof from?.sessionId === 'string' && from.sessionId.length > 0 ? from.sessionId : undefined
+    if (sessionId === undefined) return
+    const owner = ownerOfSession(store, sessionId)
+    if (owner === undefined) throw finalError('The sending session is not bound to a Matrix room.')
+    if (record.owner !== owner) throw finalError('This session cannot send into another person\'s room.')
+  }
+
   async function sendToRoom(request) {
     await storeReady
     const store = getStore()
@@ -20,6 +34,8 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     const roomId = typeof request?.to === 'string' ? request.to.trim() : ''
     const record = store.room(roomId)
     if (record === undefined) throw finalError(`Unknown room ${request?.to}; !id in a room shows its id.`)
+    const from = request?.from ?? {}
+    authorizeSender(store, record, from)
     const replyTo = typeof request?.replyTo === 'string' && request.replyTo.length > 0 ? request.replyTo : undefined
     if (typeof request?.reaction === 'string') {
       if (replyTo === undefined) throw finalError('A reaction needs replyTo: the event id to react to.')
@@ -30,7 +46,6 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     const text = typeof request?.text === 'string' ? request.text.trim() : ''
     const paths = Array.isArray(request?.files) ? request.files.map(String) : []
     if (text.length === 0 && paths.length === 0) throw finalError('Nothing to send: give text or files.')
-    const from = request?.from ?? {}
     const sessionId = record.sessionId
     const ownTurn = typeof from.sessionId === 'string' && from.sessionId === sessionId ? currentTurn(sessionId) : undefined
     const delivered = ownTurn !== undefined && (ownTurn.ours || ownTurn.goal || ownTurn.mirrored)
@@ -76,11 +91,18 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     return { roomId, room: record.roomName ?? null, eventIds, sessionId: sessionId ?? null, recorded, ...(recordError ? { recordError } : {}) }
   }
 
-  async function listRooms() {
+  async function listRooms(request = {}) {
     await storeReady
-    return Object.entries(getStore().data.rooms)
-      .filter(([, record]) => typeof record?.owner === 'string')
-      .map(([roomId, record]) => ({ roomId, name: record.roomName ?? null, owner: record.owner, sessionId: record.sessionId ?? null }))
+    const store = getStore()
+    let entries = Object.entries(store.data.rooms).filter(([, record]) => typeof record?.owner === 'string')
+    if (request?.all !== true) {
+      const sessionId = typeof request?.from?.sessionId === 'string' ? request.from.sessionId.trim() : ''
+      if (sessionId.length === 0) throw finalError('Listing rooms needs from.sessionId.')
+      const owner = ownerOfSession(store, sessionId)
+      if (owner === undefined) throw finalError('The session is not bound to a Matrix room.')
+      entries = entries.filter(([, record]) => record.owner === owner)
+    }
+    return entries.map(([roomId, record]) => ({ roomId, name: record.roomName ?? null, owner: record.owner, sessionId: record.sessionId ?? null }))
   }
 
   async function allowUser(userId, name = '') {

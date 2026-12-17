@@ -372,6 +372,30 @@ test('the send service delivers into a room, records it in the session and refus
   host.dispose()
 })
 
+test('a session can send and list rooms only for its own person', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'hello')
+  const { sessionId: sessionA } = host.prompts[0]
+  const roomB = '!b:hs.example'
+  await m.invite(roomB, OTHER, { direct: true })
+  await until(() => m.state.has(`${roomB}\u0000m.room.pinned_events\u0000`), 'the welcome in the other room')
+  await m.message(roomB, 'hello', { sender: OTHER })
+  const { sessionId: sessionB } = host.prompts[1]
+  await assert.rejects(host.service().send({ to: roomA, text: 'spoof', from: { sessionId: sessionB } }), /another person/u)
+  await assert.rejects(host.service().send({ to: roomA, replyTo: '$event', reaction: '👍', from: { sessionId: sessionB } }), /another person/u)
+  await assert.rejects(host.service().send({ to: roomA, text: 'spoof', from: { sessionId: 'unbound' } }), /not bound/u)
+  const roomsA = await host.service().rooms({ from: { sessionId: sessionA } })
+  assert.ok(roomsA.some((room) => room.roomId === roomA))
+  assert.ok(!roomsA.some((room) => room.roomId === roomB))
+  assert.ok(roomsA.every((room) => room.owner === TESTER))
+  await assert.rejects(host.service().rooms(), /needs from\.sessionId/u)
+  const result = await host.service().send({ to: roomA, text: 'from my session', from: { sessionId: sessionA } })
+  assert.equal(result.sessionId, sessionA)
+  assert.ok(bodies(m, roomA).includes('from my session'))
+  host.dispose()
+})
+
 test('room sessions are titled Matrix-<person>-<task>', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)

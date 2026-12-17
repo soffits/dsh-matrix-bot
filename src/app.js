@@ -187,7 +187,7 @@ export function createBridge(ctx, config, connect) {
 
   const service = {
     send: (request = {}) => sendToRoom(request),
-    rooms: () => listRooms(),
+    rooms: (request = {}) => listRooms(request),
   }
   if (typeof ctx.provide === 'function') ctx.provide(SERVICE_NAME, service)
 
@@ -319,7 +319,7 @@ export function createBridge(ctx, config, connect) {
     handle: async (request) => {
       if (request.op === 'send') return sendToRoom(request)
       if (request.op === 'status') return describe()
-      if (request.op === 'rooms') return listRooms()
+      if (request.op === 'rooms') return listRooms({ all: true })
       if (request.op === 'allow') return allowUser(request.userId, request.name)
       throw new Error(`unknown request ${request.op}`)
     },
