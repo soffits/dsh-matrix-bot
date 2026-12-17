@@ -33,8 +33,8 @@ export function makeMatrix() {
   let handlers
   let next = 1
   const key = (roomId, type, stateKey) => `${roomId}\u0000${type}\u0000${stateKey}`
-  function setState(roomId, type, stateKey, content) {
-    state.set(key(roomId, type, stateKey), { roomId, type, stateKey, content })
+  function setState(roomId, type, stateKey, content, sender = TESTER) {
+    state.set(key(roomId, type, stateKey), { roomId, type, stateKey, content, sender })
   }
   const matrix = {
     userId: BOT,
@@ -60,7 +60,7 @@ export function makeMatrix() {
       return state.get(key(roomId, type, stateKey))?.content
     },
     async roomState(roomId) {
-      return [...state.values()].filter((entry) => entry.roomId === roomId).map((entry) => ({ type: entry.type, state_key: entry.stateKey, content: entry.content }))
+      return [...state.values()].filter((entry) => entry.roomId === roomId).map((entry) => ({ type: entry.type, state_key: entry.stateKey, content: entry.content, sender: entry.sender }))
     },
     async getEvent(_roomId, eventId) {
       const event = events.get(eventId)
@@ -80,10 +80,10 @@ export function makeMatrix() {
     async createRoom(options) {
       const roomId = `!room${next++}:hs.example`
       created.push({ roomId, options })
-      setState(roomId, 'm.room.create', '', options.creation_content ?? {})
-      setState(roomId, 'm.room.power_levels', '', options.power_level_content_override ?? {})
-      if (options.name) setState(roomId, 'm.room.name', '', { name: options.name })
-      for (const entry of options.initial_state ?? []) setState(roomId, entry.type, entry.state_key ?? '', entry.content)
+      setState(roomId, 'm.room.create', '', options.creation_content ?? {}, BOT)
+      setState(roomId, 'm.room.power_levels', '', options.power_level_content_override ?? {}, BOT)
+      if (options.name) setState(roomId, 'm.room.name', '', { name: options.name }, BOT)
+      for (const entry of options.initial_state ?? []) setState(roomId, entry.type, entry.state_key ?? '', entry.content, BOT)
       joined.add(roomId)
       return roomId
     },
@@ -128,9 +128,9 @@ export function makeMatrix() {
     return deliver(roomId, { type: 'm.room.message', sender, content: { msgtype: 'm.text', body, ...extra } })
   }
 
-  async function invite(roomId, sender = TESTER, { space = false, direct = false, powerLevels } = {}) {
-    setState(roomId, 'm.room.create', '', space ? { type: 'm.space' } : {})
-    if (powerLevels !== undefined) setState(roomId, 'm.room.power_levels', '', powerLevels)
+  async function invite(roomId, sender = TESTER, { space = false, direct = false, powerLevels, creator } = {}) {
+    setState(roomId, 'm.room.create', '', space ? { type: 'm.space' } : {}, creator ?? sender)
+    if (powerLevels !== undefined) setState(roomId, 'm.room.power_levels', '', powerLevels, creator ?? sender)
     handlers.onInvite(roomId, { type: 'm.room.member', sender, state_key: BOT, content: { membership: 'invite', ...(direct ? { is_direct: true } : {}) } })
   }
 

@@ -11,7 +11,6 @@
 - A message being handled when DSH stops (between its sync and the prompt reaching the session, e.g. during a voice transcription) is lost: the sync position is saved once the batch is handed out, not when its handlers finish.
 - An access token revoked while the bot runs (its device signed out elsewhere) leaves the sync loop failing with `M_UNKNOWN_TOKEN` until the next start; only the start logs in again.
 - A send that fails on a network error is not retried, so an answer sent during a drop is lost. A retry needs the same transaction id, which the SDK's `sendEvent` doesn't take.
-- Adopting a Space doesn't check who made it: anyone with power there can add rooms, and the bot joins them as the person's. Only the person's messages count there, but the bot's answers are visible to that room's members.
 - When a room's owner leaves and others stay, the bot stays too and mirrored turns keep going there; it could leave once the owner is gone.
 - Room upgrades (tombstones) are not followed: the new room gets a new session only when the person invites the bot, and the old session stays bound to the old room.
 - Switching `userId` to another account keeps one `account/` directory: the new account starts from the old one's sync position, and old per-device crypto stores stay on disk.

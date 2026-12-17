@@ -26,9 +26,9 @@
 
 ## Spaces and rooms
 
-- Each allowed person gets their own private Space, never a shared one (like each person's own Telegram chat). The bot makes it when the person first invites it to a room or a direct chat, invites them and gives them power level 100. A Space the person made and invited the bot to is adopted instead, when the bot may add rooms to it; otherwise the bot says which power level it needs.
+- Each allowed person gets their own private Space, never a shared one (like each person's own Telegram chat). The bot makes it when the person first invites it to a room or a direct chat, invites them and gives them power level 100. A Space the person made and invited the bot to is adopted instead, when the person made or administers it and the bot may add rooms to it; otherwise the bot says which power level it needs or leaves a Space the inviter does not administer.
 - A Space has a lobby room (the bot's display name), which is also a session; `help` is pinned there.
-- A room inside a person's Space is one of that person's sessions: only that person's messages count there, others are ignored. A room the person creates in their Space is joined when it appears as a child (`m.space.child`), or when they invite the bot; `new` makes one from any client.
+- A room inside a person's Space is one of that person's sessions: only that person's messages count there, others are ignored. A room the person creates in their Space is joined when it appears as a child (`m.space.child`) from that person, or when they invite the bot; `new` makes one from any client. A Space already belonging to one person is never adopted for another.
 - One person's room claims and Space adoptions run one at a time: an invite and the message already waiting in that room both claim it, and side by side they made two Spaces.
 - Any other room an allowed person invites the bot to (a direct chat or not) becomes that person's room and is added to their Space.
 - One room is one session; the room → session map lives in `state.json`.

@@ -134,7 +134,21 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
   async function adoptSpace(userId, spaceId) {
     const matrix = requireMatrix()
     const store = getStore()
-    const { needed, own } = childLevels(await matrix.getState(spaceId, 'm.room.power_levels'), matrix.userId)
+    const existing = store.ownerOfSpace(spaceId)
+    if (existing !== undefined && existing !== userId) {
+      warn(`did not adopt ${spaceId} for ${userId}: it belongs to ${existing}`)
+      return false
+    }
+    const state = await matrix.roomState(spaceId)
+    const create = state.find((event) => event?.type === 'm.room.create' && event.state_key === '')
+    const levels = state.find((event) => event?.type === 'm.room.power_levels' && event.state_key === '')?.content
+    const inviterPower = levels?.users?.[userId] ?? levels?.users_default ?? 0
+    if (create?.sender !== userId && inviterPower < 100) {
+      warn(`did not adopt ${spaceId} for ${userId}: they do not administer it`)
+      if (existing === undefined) await matrix.leave(spaceId).catch(() => {})
+      return false
+    }
+    const { needed, own } = childLevels(levels, matrix.userId)
     if (own < needed) {
       const lobbyId = store.person(userId)?.lobbyId
       const text = `I joined your Space, but I can only add rooms to it with power level ${needed} (I have ${own}). Please give me power level ${needed} there.`
@@ -145,7 +159,7 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     }
     await store.addSpace(userId, spaceId)
     info(`adopted ${userId}'s Space ${spaceId}`)
-    for (const event of await matrix.roomState(spaceId)) {
+    for (const event of state) {
       if (event?.type === 'm.space.child') await onChild(spaceId, event)
     }
     if (store.person(userId)?.lobbyId === undefined) {
@@ -160,7 +174,7 @@ export function createSpaces({ requireMatrix, getStore, setting, notice, command
     const store = getStore()
     const owner = store.ownerOfSpace(spaceId)
     const roomId = event.state_key
-    if (owner === undefined || typeof roomId !== 'string' || roomId.length === 0) return
+    if (owner === undefined || event.sender !== owner || typeof roomId !== 'string' || roomId.length === 0) return
     const via = Array.isArray(event.content?.via) ? event.content.via : []
     if (via.length === 0 || store.room(roomId)?.owner !== undefined) return
     try {

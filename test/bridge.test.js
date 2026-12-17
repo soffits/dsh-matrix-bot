@@ -235,6 +235,39 @@ test('a Space the person made is adopted when the bot may add rooms, otherwise t
   host.dispose()
 })
 
+test('a Space the inviter does not administer is not adopted and the bot leaves', async () => {
+  const { host, m } = await start()
+  await m.invite('!space:hs.example', OTHER, { space: true, creator: TESTER, powerLevels: { users: { [TESTER]: 100, [OTHER]: 0 }, state_default: 50 } })
+  await until(() => m.left.includes('!space:hs.example'), 'the bot to leave')
+  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
+  assert.equal(m.created.length, 0)
+  host.dispose()
+})
+
+test('a Space already adopted for one person cannot be adopted for another', async () => {
+  const { host, m } = await start()
+  await m.invite('!space:hs.example', TESTER, { space: true, creator: TESTER, powerLevels: { users: { [TESTER]: 100, [BOT]: 100 }, state_default: 50 } })
+  await until(() => m.created.some((entry) => entry.options.name === 'Bot'), 'the lobby in the adopted Space')
+  await m.invite('!space:hs.example', OTHER, { space: true, creator: OTHER, powerLevels: { users: { [OTHER]: 100, [BOT]: 100 }, state_default: 50 } })
+  await settle(50)
+  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  assert.ok(state.people[TESTER].spaces.includes('!space:hs.example'))
+  assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
+  assert.ok(!m.left.includes('!space:hs.example'))
+  host.dispose()
+})
+
+test('a child room added to a Space by someone other than its owner is ignored', async () => {
+  const { host, m } = await start()
+  await firstContact(m)
+  const spaceId = m.created.find((entry) => entry.options.creation_content?.type === 'm.space').roomId
+  await m.deliver(spaceId, { type: 'm.space.child', state_key: '!foreign:hs.example', content: { via: ['hs.example'] }, sender: OTHER })
+  await settle(30)
+  assert.ok(!m.joined.has('!foreign:hs.example'))
+  host.dispose()
+})
+
 test('approvals and questions are answered by tapping the reactions the bot put on them', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)
