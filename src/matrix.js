@@ -249,9 +249,8 @@ export async function connect(options) {
   return wrapClient(client, login, options)
 }
 
-function wrapClient(client, login, { dir, recoveryKeyFile, info, warn }) {
+export function wrapClient(client, login, { dir, recoveryKeyFile, info, warn }) {
   let encryption = { verified: false, backup: false }
-  const encrypted = new Map()
   let stopping
   let processing = Promise.resolve()
   let calls
@@ -273,11 +272,6 @@ function wrapClient(client, login, { dir, recoveryKeyFile, info, warn }) {
   }
 
   const limits = { stopped: () => stopping !== undefined }
-
-  async function isEncrypted(roomId) {
-    if (!encrypted.has(roomId)) encrypted.set(roomId, await client.crypto.isRoomEncrypted(roomId))
-    return encrypted.get(roomId)
-  }
 
   return {
     userId: login.userId,
@@ -347,7 +341,6 @@ function wrapClient(client, login, { dir, recoveryKeyFile, info, warn }) {
       return client.joinRoom(roomId, via)
     },
     async leave(roomId) {
-      encrypted.delete(roomId)
       return client.leaveRoom(roomId)
     },
     async invite(roomId, userId) {
@@ -361,7 +354,7 @@ function wrapClient(client, login, { dir, recoveryKeyFile, info, warn }) {
       return client.getJoinedRooms()
     },
     async upload(roomId, buffer, { name, mimetype }) {
-      if (await isEncrypted(roomId)) {
+      if (await client.crypto.isRoomEncrypted(roomId)) {
         const { buffer: data, file } = await client.crypto.encryptMedia(buffer)
         const url = await client.uploadContent(data, 'application/octet-stream')
         return { file: { ...file, url } }

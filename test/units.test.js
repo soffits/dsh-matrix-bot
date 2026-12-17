@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { COMMANDS, helpText, parseCommand } from '../src/commands.js'
 import { composePrompt, ownText, replyInfo } from '../src/inbound.js'
-import { bootstrapEncryption, loadLogin, trackCalls, whileRateLimited } from '../src/matrix.js'
+import { bootstrapEncryption, loadLogin, trackCalls, whileRateLimited, wrapClient } from '../src/matrix.js'
 import { editContent, mediaKind, textContent } from '../src/outbound.js'
 import { parseAnswer, questionReactions, questionText } from '../src/prompts.js'
 import { childLevels, commandStates, serverOf } from '../src/spaces.js'
@@ -192,6 +192,37 @@ test('the crypto store closes only after the calls running in it end, and takes 
   assert.equal(await running, 'done')
   await drain
   assert.equal(drained, true)
+})
+
+test('media uploaded after a room is encrypted is encrypted too', async () => {
+  let encrypted = false
+  const uploads = []
+  const client = {
+    persistTokenAfterSync: false,
+    on() {},
+    once() {},
+    stop() {},
+    processSync() { return Promise.resolve() },
+    crypto: {
+      engine: { machine: { close() {} } },
+      async isRoomEncrypted() { return encrypted },
+      async encryptMedia(buffer) { return { buffer: Buffer.from(buffer).reverse(), file: { url: '', key: {}, iv: '', hashes: {}, v: 'v2' } } },
+    },
+    async uploadContent(data, contentType) { uploads.push({ data: Buffer.from(data), contentType }); return 'mxc://hs.example/file' },
+  }
+  const connection = wrapClient(client, { userId: '@bot:hs.example', deviceId: 'DEVICE' }, { dir: '/tmp', recoveryKeyFile: '/tmp/none', info() {}, warn() {} })
+  try {
+    const plain = await connection.upload('!r:hs.example', Buffer.from('plain'), { name: 'a.txt', mimetype: 'text/plain' })
+    assert.equal(plain.url, 'mxc://hs.example/file')
+    assert.equal(uploads[0].contentType, 'text/plain')
+    encrypted = true
+    const sealed = await connection.upload('!r:hs.example', Buffer.from('secret'), { name: 'b.txt', mimetype: 'text/plain' })
+    assert.equal(sealed.file.url, 'mxc://hs.example/file')
+    assert.equal(uploads[1].contentType, 'application/octet-stream')
+    assert.deepEqual(uploads[1].data, Buffer.from('secret').reverse())
+  } finally {
+    await connection.stop()
+  }
 })
 
 test('a stored login is reused for the account as configured, so a restart makes no new device', async () => {
