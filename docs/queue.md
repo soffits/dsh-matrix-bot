@@ -1,7 +1,6 @@
 # Queue
 
 - Group rooms with read-along and a wake gate (design in the parent's notes).
-- Received files in `$DSH_HOME/matrix/media/` are never pruned.
 - `splitText` can cut a long answer inside a code fence, which breaks the formatting of both parts.
 - An edit the person makes to a sent message is ignored; it could be steered into the running turn as a correction.
 - The send service cannot remove a reaction (it would need to find and redact the bot's own reaction event).
@@ -14,5 +13,4 @@
 - When a room's owner leaves and others stay, the bot stays too and mirrored turns keep going there; it could leave once the owner is gone.
 - Room upgrades (tombstones) are not followed: the new room gets a new session only when the person invites the bot, and the old session stays bound to the old room.
 - Switching `userId` to another account keeps one `account/` directory: the new account starts from the old one's sync position, and old per-device crypto stores stay on disk.
-- A received file named `..` fails to save (and its message with it); the size limit trusts the size the sender's client declares.
 - rare: lobby session placeholder title reads "Matrix-Ana-Matrix room" (prefix and room label both say Matrix); trim one.

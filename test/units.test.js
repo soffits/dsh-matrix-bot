@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { COMMANDS, helpText, parseCommand } from '../src/commands.js'
-import { composePrompt, ownText, replyInfo } from '../src/inbound.js'
+import { MAX_FILE_BYTES, MEDIA_RETENTION_MS } from '../src/constants.js'
+import { composePrompt, fileNameOf, ownText, pruneMedia, replyInfo } from '../src/inbound.js'
 import { bootstrapEncryption, checkedHomeserver, loadLogin, trackCalls, whileRateLimited, wrapClient, writeSecret } from '../src/matrix.js'
 import { editContent, mediaKind, textContent } from '../src/outbound.js'
 import { parseAnswer, questionReactions, questionText } from '../src/prompts.js'
@@ -150,6 +151,35 @@ test('the data directory stays private and secrets are written with random tempo
   } finally {
     process.env.DSH_HOME = saved
   }
+})
+
+test('inbound media rejects oversized downloads and unsafe names, never overwrites, and prunes old media', async () => {
+  const mediaDir = await mkdtemp(join(tmpdir(), 'media-'))
+  const attachment = { saveFile: async ({ name }) => ({ id: name }), saveImage: async ({ name }) => ({ id: name }) }
+  const download = (bytes) => async () => bytes
+  const big = await composePrompt(
+    { event_id: '$big', content: { msgtype: 'm.file', body: 'big.bin', filename: 'big.bin', info: { size: 1 }, file: { url: 'mxc://x/y' } } },
+    { download: download(Buffer.alloc(MAX_FILE_BYTES + 1)), mediaDir, attachments: attachment, voice: { mode: 'off' } },
+  )
+  assert.match(big.text, /larger than 50 MB/u)
+  assert.deepEqual(big.attachments, [])
+  assert.deepEqual(await readdir(mediaDir), [])
+  assert.equal(fileNameOf({ filename: '..' }, '$dot'), 'dot')
+  const dotContent = { msgtype: 'm.file', body: '..', filename: '..', info: { size: 3 }, file: { url: 'mxc://x/y' } }
+  const dot = await composePrompt(
+    { event_id: '$dot', content: dotContent },
+    { download: download(Buffer.from('abc')), mediaDir, attachments: attachment, voice: { mode: 'off' } },
+  )
+  assert.equal(dot.attachments[0].attachment.id, 'dot')
+  assert.equal(await readFile(join(mediaDir, 'dot', 'dot'), 'utf8'), 'abc')
+  await assert.rejects(composePrompt({ event_id: '$dot', content: dotContent }, { download: download(Buffer.from('abc')), mediaDir, attachments: attachment, voice: { mode: 'off' } }), /EEXIST/u)
+  const oldDir = join(mediaDir, 'old')
+  await mkdir(oldDir)
+  await writeFile(join(oldDir, 'a'), 'x')
+  const oldTime = new Date(Date.now() - MEDIA_RETENTION_MS - 1000)
+  await utimes(oldDir, oldTime, oldTime)
+  await pruneMedia(mediaDir)
+  assert.deepEqual(await readdir(mediaDir), ['dot'])
 })
 
 test('a picture becomes a prompt with the file kept on disk and an image attachment', async () => {

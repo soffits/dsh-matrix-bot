@@ -4,6 +4,7 @@ import { createModelCatalog, createPrincipalTagger, createSpool, readLive, resol
 import { COMMANDS, SIGIL, helpText } from './commands.js'
 import { dataDir, name, SERVICE_NAME, spoolDir } from './constants.js'
 import { createEvents } from './events.js'
+import { pruneMedia } from './inbound.js'
 import { checkedHomeserver, connect as realConnect } from './matrix.js'
 import { createOperations } from './operations.js'
 import { createOutbound } from './outbound.js'
@@ -208,6 +209,7 @@ export function createBridge(ctx, config, connect) {
       return
     }
     await publishStatus({ state: 'starting', detail: '' })
+    void pruneMedia(join(dataDir(), 'media')).catch((error) => warn(`media cleanup: ${messageOf(error)}`))
     let connection
     try {
       await stopped

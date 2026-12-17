@@ -37,6 +37,7 @@
 ## Messages
 
 - The sender tag on a reply is filled only for the bot, the person themselves and other allowed people; text from a third party in the room is never copied into the prompt.
+- Received media is read with the declared size as a quick check, the actual bytes as the real limit, saved exclusively under an event directory, and directories older than 30 days are pruned at start.
 - Replies stream: the first text of a turn is sent as a message and later text edits it (`m.replace`), at most every 2 s, with the full answer as the last edit. Matrix clients show edits in place, so this is the counterpart of Telegram's streamed drafts. A typing notice runs while the turn works.
 - Messages, state events and redactions wait out a rate limit (429) for the time the server asks, up to 8 tries. Synapse allows 0.2 messages a second after a burst of 10 by default, and edits, reactions and redactions count, so a streamed answer reaches it. Other failures are not retried, since a send whose answer was lost may have arrived.
 - Messages longer than one event allows are split; the HTML part counts against the size, as the event is encrypted whole.
