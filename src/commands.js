@@ -284,9 +284,10 @@ const HANDLERS = {
       return
     }
     const sessionId = record.header.id
-    const target = bridge.ctx.get('agents')?.get(sessionId)
-    if (isRunning(target) || bridge.currentTurn(sessionId) !== undefined) {
-      await bridge.notice(roomId, 'That session is running. Stop its turn first, then switch sessions.')
+    const elsewhere = bridge.store().roomOfSession(sessionId)
+    const running = isRunning(bridge.ctx.get('agents')?.get(sessionId)) || bridge.currentTurn(sessionId) !== undefined
+    if (elsewhere !== undefined && elsewhere !== roomId && running) {
+      await bridge.notice(roomId, 'That session is running in another room. Stop its turn there first, then switch sessions.')
       return
     }
     await bridge.store().bind(roomId, { sessionId, cwd: record.header.cwd ?? workspace.path })

@@ -93,7 +93,7 @@ export async function composePrompt(event, options) {
         const dir = join(mediaDir, eventDir.length > 0 ? eventDir : 'file')
         await mkdir(dir, { recursive: true, mode: 0o700 })
         const path = join(dir, name)
-        await writeFile(path, data, { mode: 0o600, flag: 'wx' })
+        await writeFile(path, data, { mode: 0o600 })
         const voiceMessage = content['org.matrix.msc3245.voice'] !== undefined
         if (content.msgtype === 'm.audio' && voice.mode !== 'off') {
           const media = { kind: voiceMessage ? 'voice message' : 'audio file', name, seconds: content.info?.duration > 0 ? Math.round(content.info.duration / 1000) : undefined }

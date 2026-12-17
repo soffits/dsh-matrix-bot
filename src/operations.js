@@ -15,16 +15,12 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
 
   function ownerOfSession(store, sessionId) {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
-    const roomId = store.roomOfSession(sessionId)
-    return roomId === undefined ? undefined : store.room(roomId)?.owner
+    return store.sessionOwner(sessionId)
   }
 
   function authorizeSender(store, record, from) {
-    const sessionId = typeof from?.sessionId === 'string' && from.sessionId.length > 0 ? from.sessionId : undefined
-    if (sessionId === undefined) return
-    const owner = ownerOfSession(store, sessionId)
-    if (owner === undefined) throw finalError('The sending session is not bound to a Matrix room.')
-    if (record.owner !== owner) throw finalError('This session cannot send into another person\'s room.')
+    const owner = ownerOfSession(store, from?.sessionId)
+    if (owner !== undefined && record.owner !== owner) throw finalError('This session cannot send into another person\'s room.')
   }
 
   async function sendToRoom(request) {
@@ -95,13 +91,8 @@ export function createOperations({ ctx, getStore, storeReady, requireMatrix, get
     await storeReady
     const store = getStore()
     let entries = Object.entries(store.data.rooms).filter(([, record]) => typeof record?.owner === 'string')
-    if (request?.all !== true) {
-      const sessionId = typeof request?.from?.sessionId === 'string' ? request.from.sessionId.trim() : ''
-      if (sessionId.length === 0) throw finalError('Listing rooms needs from.sessionId.')
-      const owner = ownerOfSession(store, sessionId)
-      if (owner === undefined) throw finalError('The session is not bound to a Matrix room.')
-      entries = entries.filter(([, record]) => record.owner === owner)
-    }
+    const owner = ownerOfSession(store, request?.from?.sessionId)
+    if (owner !== undefined) entries = entries.filter(([, record]) => record.owner === owner)
     return entries.map(([roomId, record]) => ({ roomId, name: record.roomName ?? null, owner: record.owner, sessionId: record.sessionId ?? null }))
   }
 

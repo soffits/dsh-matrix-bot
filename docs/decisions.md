@@ -33,12 +33,12 @@
 - One person's room claims and Space adoptions run one at a time: an invite and the message already waiting in that room both claim it, and side by side they made two Spaces.
 - Any other room an allowed person invites the bot to (a direct chat or not) becomes that person's room and is added to their Space.
 - One room is one session; the room → session map lives in `state.json`. Sessions and workspaces remember the room owner that first used them; `!sessions` never lists or binds another person's session or workspace.
-- A session's `matrix_send` tool and `matrixRooms` sends reach only rooms owned by the same person; room listing through the service needs a session and returns only that person's rooms.
+- A session that belongs to one person (it was shown in their room) sends and lists only that person's rooms; sessions no room ever showed (Web, jobs, subagents) belong to the host and reach every room. `from` is given by the caller, so this keeps agents in their lane; it is no boundary against code running as the DSH user.
 
 ## Messages
 
 - The sender tag on a reply is filled only for the bot, the person themselves and other allowed people; text from a third party in the room is never copied into the prompt.
-- Received media is read with the declared size as a quick check, the actual bytes as the real limit, saved exclusively under an event directory, and directories older than 30 days are pruned at start.
+- Received media is read with the declared size as a quick check, the actual bytes as the real limit, saved under an event directory (a message handled again overwrites its own file), and directories older than 30 days are pruned at start.
 - Replies stream: the first text of a turn is sent as a message and later text edits it (`m.replace`), at most every 2 s, with the full answer as the last edit. Matrix clients show edits in place, so this is the counterpart of Telegram's streamed drafts. A typing notice runs while the turn works.
 - Messages, state events and redactions wait out a rate limit (429) for the time the server asks, up to 8 tries. Synapse allows 0.2 messages a second after a burst of 10 by default, and edits, reactions and redactions count, so a streamed answer reaches it. Other failures are not retried, since a send whose answer was lost may have arrived.
 - Messages longer than one event allows are split; the HTML part counts against the size, as the event is encrypted whole.
