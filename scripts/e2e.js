@@ -119,7 +119,7 @@ async function personClient(base, username, password) {
 }
 
 function startBot(base, botId, passwordFile, person) {
-  const host = makeHost({ config: { homeserver: base, userId: botId, passwordFile, allowedUsers: [{ userId: person, name: 'Tester' }], displayName: 'E2E Bot', cwd: work } })
+  const host = makeHost({ config: { homeserver: base, allowInsecureHttp: true, userId: botId, passwordFile, allowedUsers: [{ userId: person, name: 'Tester' }], displayName: 'E2E Bot', cwd: work } })
   createBridge(host.ctx, host.config, connect)
   bridges.push(host)
   return host

@@ -30,6 +30,8 @@ export const POST_SOURCE_KIND = 'matrix-post'
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 
+export const MEDIA_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+
 export const STREAM_EDIT_MS = 2_000
 
 export const TYPING_MS = 30_000

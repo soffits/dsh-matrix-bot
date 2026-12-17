@@ -148,7 +148,8 @@ export function createEvents({ ctx, getStore, storeReady, getMatrix, setting, sp
       if (react) await reactions.mark(roomId, event.event_id, reactions.emojiFor(live?.status !== undefined && live.status !== 'idle', steer))
       const replyTo = replyTargetOf(event.content)
       const target = replyTo === undefined ? undefined : await getMatrix().getEvent(roomId, replyTo).catch(() => undefined)
-      const reply = replyInfo(target, { botId: getMatrix().userId, senderId: sender.userId, sentRecord: replyTo === undefined ? undefined : getStore().sentRecord(replyTo), names: { [sender.userId]: sender.name } })
+      const trustedReply = target === undefined || target.sender === getMatrix().userId || target.sender === sender.userId || allowedSender(target.sender) !== undefined
+      const reply = replyInfo(target, { botId: getMatrix().userId, senderId: sender.userId, sentRecord: replyTo === undefined ? undefined : getStore().sentRecord(replyTo), names: { [sender.userId]: sender.name }, trusted: trustedReply })
       const prompt = await composePrompt(event, {
         download: (content) => getMatrix().download(content),
         mediaDir: join(dataDir(), 'media'),

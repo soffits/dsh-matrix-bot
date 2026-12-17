@@ -1,10 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { dataDir } from './constants.js'
 
 const SENT_LIMIT = 500
 const PENDING_LIMIT = 50
-const MAPS = ['rooms', 'people', 'pending', 'picks', 'reactions']
+const MAPS = ['rooms', 'people', 'pending', 'picks', 'reactions', 'sessions']
 
 function emptyState() {
   return { version: 1, ...Object.fromEntries(MAPS.map((key) => [key, {}])), sent: [] }
@@ -25,6 +26,10 @@ export async function openState(path = join(dataDir(), 'state.json')) {
   for (const key of MAPS) {
     if (state[key] === null || typeof state[key] !== 'object' || Array.isArray(state[key])) state[key] = {}
   }
+  for (const [roomId, record] of Object.entries(state.rooms)) {
+    if (typeof record?.sessionId !== 'string' || typeof record.owner !== 'string') continue
+    if (state.sessions[record.sessionId] === undefined) state.sessions[record.sessionId] = { owner: record.owner, cwd: record.cwd }
+  }
   if (!Array.isArray(state.sent)) state.sent = []
   let writing = Promise.resolve()
 
@@ -35,9 +40,11 @@ export async function openState(path = join(dataDir(), 'state.json')) {
     },
     save() {
       writing = writing.catch(() => {}).then(async () => {
-        await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-        const temporary = `${path}.${process.pid}.tmp`
-        await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 })
+        const dir = dirname(path)
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        if (dir === dataDir()) await chmod(dir, 0o700)
+        const temporary = `${path}.${randomUUID()}.tmp`
+        await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
         await rename(temporary, path)
       })
       return writing
@@ -73,11 +80,45 @@ export async function openState(path = join(dataDir(), 'state.json')) {
       }
       return undefined
     },
+    sessionOwner(sessionId) {
+      if (typeof sessionId !== 'string') return undefined
+      const record = state.sessions[sessionId]
+      if (typeof record?.owner === 'string') return record.owner
+      for (const entry of Object.values(state.rooms)) {
+        if (entry?.sessionId === sessionId && typeof entry.owner === 'string') return entry.owner
+      }
+      return undefined
+    },
+    workspaceOwners(path) {
+      const owners = new Set()
+      for (const record of Object.values(state.sessions)) {
+        if (record?.cwd === path && typeof record.owner === 'string') owners.add(record.owner)
+      }
+      for (const record of Object.values(state.rooms)) {
+        if (record?.cwd === path && typeof record.owner === 'string') owners.add(record.owner)
+      }
+      return [...owners]
+    },
     async bind(roomId, record) {
+      const owner = state.rooms[roomId]?.owner
+      const sessionId = record.sessionId
+      if (typeof sessionId === 'string' && typeof owner === 'string') {
+        const known = state.sessions[sessionId]
+        if (typeof known?.owner === 'string' && known.owner !== owner) throw new Error('That session belongs to another person.')
+        for (const [other, entry] of Object.entries(state.rooms)) {
+          if (other !== roomId && entry?.sessionId === sessionId && typeof entry.owner === 'string' && entry.owner !== owner) {
+            throw new Error('That session belongs to another person.')
+          }
+        }
+      }
       for (const [other, entry] of Object.entries(state.rooms)) {
-        if (other !== roomId && entry?.sessionId === record.sessionId) delete entry.sessionId
+        if (other !== roomId && entry?.sessionId === sessionId) delete entry.sessionId
       }
       state.rooms[roomId] = { ...(state.rooms[roomId] ?? {}), ...record, updatedAt: Date.now() }
+      if (typeof sessionId === 'string' && typeof owner === 'string') {
+        const known = state.sessions[sessionId] ?? {}
+        state.sessions[sessionId] = { ...known, owner, ...(typeof record.cwd === 'string' ? { cwd: record.cwd } : {}) }
+      }
       await store.save()
     },
     async describeRoom(roomId, fields) {

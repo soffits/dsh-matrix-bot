@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createBridge } from '../src/app.js'
@@ -163,6 +163,50 @@ test('strangers are ignored and their invites turned down; allowed people only c
   host.dispose()
 })
 
+test('one allowed person cannot list, switch to or start in another person\'s session workspace', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'secret task')
+  const { sessionId } = host.prompts[0]
+  const roomB = '!b:hs.example'
+  await m.invite(roomB, OTHER, { direct: true })
+  await until(() => m.state.has(`${roomB}\u0000m.room.pinned_events\u0000`), 'the welcome in the other room')
+  await m.message(roomB, '!sessions', { sender: OTHER })
+  const list = bodies(m, roomB).at(-1)
+  assert.match(list, /Workspaces:/u)
+  assert.doesNotMatch(list, /\/work\/one|Matrix-Tester/u)
+  assert.match(list, /\/work\/two/u)
+  const before = host.prompts.length
+  await m.message(roomB, '!sessions 1 1', { sender: OTHER })
+  assert.match(bodies(m, roomB).at(-1), /No session 1/u)
+  assert.equal(host.prompts.length, before)
+  await m.message(roomB, '!workspace 1', { sender: OTHER })
+  assert.match(bodies(m, roomB).at(-1), /new session in two/u)
+  await m.message(roomA, 'still mine')
+  assert.equal(host.prompts.at(-1).sessionId, sessionId)
+  host.dispose()
+})
+
+test('switching to a session that is running in another room is refused', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'long task')
+  const { sessionId } = host.prompts[0]
+  host.agents.get(sessionId).status = 'running'
+  const roomC = '!c:hs.example'
+  await m.invite(roomC, TESTER)
+  await until(() => m.state.has(`${roomC}\u0000${MSC4391_DESCRIPTION}\u0000model`), 'the command list in the second room')
+  await m.message(roomC, '!sessions')
+  assert.match(bodies(m, roomC).at(-1), /one \(\/work\/one\)/u)
+  await m.message(roomC, '!sessions 1')
+  assert.match(bodies(m, roomC).at(-1), /1\. /u)
+  await m.message(roomC, '!sessions 1 1')
+  assert.match(bodies(m, roomC).at(-1), /running/u)
+  await m.message(roomC, 'own task')
+  assert.notEqual(host.prompts.at(-1).sessionId, sessionId)
+  host.dispose()
+})
+
 test('history from before the bot first started is not taken as new', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)
@@ -235,6 +279,39 @@ test('a Space the person made is adopted when the bot may add rooms, otherwise t
   host.dispose()
 })
 
+test('a Space the inviter does not administer is not adopted and the bot leaves', async () => {
+  const { host, m } = await start()
+  await m.invite('!space:hs.example', OTHER, { space: true, creator: TESTER, powerLevels: { users: { [TESTER]: 100, [OTHER]: 0 }, state_default: 50 } })
+  await until(() => m.left.includes('!space:hs.example'), 'the bot to leave')
+  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
+  assert.equal(m.created.length, 0)
+  host.dispose()
+})
+
+test('a Space already adopted for one person cannot be adopted for another', async () => {
+  const { host, m } = await start()
+  await m.invite('!space:hs.example', TESTER, { space: true, creator: TESTER, powerLevels: { users: { [TESTER]: 100, [BOT]: 100 }, state_default: 50 } })
+  await until(() => m.created.some((entry) => entry.options.name === 'Bot'), 'the lobby in the adopted Space')
+  await m.invite('!space:hs.example', OTHER, { space: true, creator: OTHER, powerLevels: { users: { [OTHER]: 100, [BOT]: 100 }, state_default: 50 } })
+  await settle(50)
+  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  assert.ok(state.people[TESTER].spaces.includes('!space:hs.example'))
+  assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
+  assert.ok(!m.left.includes('!space:hs.example'))
+  host.dispose()
+})
+
+test('a child room added to a Space by someone other than its owner is ignored', async () => {
+  const { host, m } = await start()
+  await firstContact(m)
+  const spaceId = m.created.find((entry) => entry.options.creation_content?.type === 'm.space').roomId
+  await m.deliver(spaceId, { type: 'm.space.child', state_key: '!foreign:hs.example', content: { via: ['hs.example'] }, sender: OTHER })
+  await settle(30)
+  assert.ok(!m.joined.has('!foreign:hs.example'))
+  host.dispose()
+})
+
 test('approvals and questions are answered by tapping the reactions the bot put on them', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)
@@ -278,6 +355,39 @@ test('a message during a running turn is steered into it with 👀', async () =>
   host.dispose()
 })
 
+test('the bot never sends its own state and inline images must be real images', async () => {
+  const workspace = await mkdtemp(join(process.env.DSH_HOME, 'workspace-'))
+  const { host, m } = await start({ config: { cwd: workspace } })
+  const roomId = await firstContact(m)
+  await m.message(roomId, 'hello')
+  const { sessionId, requestId } = host.prompts[0]
+  const inside = join(workspace, 'report.txt')
+  await writeFile(inside, 'report')
+  const outside = join(process.env.DSH_HOME, 'secret.png')
+  await writeFile(outside, 'secret')
+  const link = join(workspace, 'link.txt')
+  await symlink(outside, link)
+  const png = join(workspace, 'chart.png')
+  await writeFile(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))
+  const fake = join(workspace, 'fake.png')
+  await writeFile(fake, 'not a picture')
+  await host.service().send({ to: roomId, files: [inside], from: { sessionId } })
+  assert.ok(messages(m, roomId).some((event) => event.content.msgtype === 'm.file' && event.content.body === 'report.txt'))
+  await host.service().send({ to: roomId, files: [outside], from: { sessionId } })
+  assert.ok(messages(m, roomId).some((event) => event.content.body === 'secret.png'))
+  const stateFile = join(process.env.DSH_HOME, 'matrix', 'state.json')
+  const stateLink = join(workspace, 'state-link.json')
+  await symlink(stateFile, stateLink)
+  await assert.rejects(host.service().send({ to: roomId, files: [stateFile], from: { sessionId } }), /never sent/u)
+  await assert.rejects(host.service().send({ to: roomId, files: [stateLink], from: { sessionId } }), /never sent/u)
+  runTurn(host, sessionId, 1, { requestId, answer: `![a](${outside})\n![b](${fake})\n![c](${png})` })
+  await until(() => messages(m, roomId).some((event) => event.content.msgtype === 'm.image' && event.content.body === 'chart.png'), 'the inline image')
+  await settle(30)
+  const images = messages(m, roomId).filter((event) => event.content.msgtype === 'm.image').map((event) => event.content.body)
+  assert.deepEqual(images, ['secret.png', 'chart.png'])
+  host.dispose()
+})
+
 test('the send service delivers into a room, records it in the session and refuses a session answering itself', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)
@@ -292,6 +402,31 @@ test('the send service delivers into a room, records it in the session and refus
   host.sessionEvent(sessionId, 'user/message', { source: { kind: 'user', rpcId: requestId } })
   await assert.rejects(host.service().send({ to: roomId, text: 'my answer', from: { sessionId } }), /delivered there/u)
   await assert.rejects(host.service().send({ to: '!unknown:hs.example', text: 'x' }), /Unknown room/u)
+  host.dispose()
+})
+
+test('a session can send and list rooms only for its own person', async () => {
+  const { host, m } = await start()
+  const roomA = await firstContact(m, '!a:hs.example')
+  await m.message(roomA, 'hello')
+  const { sessionId: sessionA } = host.prompts[0]
+  const roomB = '!b:hs.example'
+  await m.invite(roomB, OTHER, { direct: true })
+  await until(() => m.state.has(`${roomB}\u0000m.room.pinned_events\u0000`), 'the welcome in the other room')
+  await m.message(roomB, 'hello', { sender: OTHER })
+  const { sessionId: sessionB } = host.prompts[1]
+  await assert.rejects(host.service().send({ to: roomA, text: 'spoof', from: { sessionId: sessionB } }), /another person/u)
+  await assert.rejects(host.service().send({ to: roomA, replyTo: '$event', reaction: '👍', from: { sessionId: sessionB } }), /another person/u)
+  await host.service().send({ to: roomA, text: 'from the host', from: { sessionId: 'unbound' } })
+  assert.ok(bodies(m, roomA).includes('from the host'))
+  const roomsA = await host.service().rooms({ from: { sessionId: sessionA } })
+  assert.ok(roomsA.some((room) => room.roomId === roomA))
+  assert.ok(!roomsA.some((room) => room.roomId === roomB))
+  assert.ok(roomsA.every((room) => room.owner === TESTER))
+  assert.ok((await host.service().rooms()).some((room) => room.roomId === roomB))
+  const result = await host.service().send({ to: roomA, text: 'from my session', from: { sessionId: sessionA } })
+  assert.equal(result.sessionId, sessionA)
+  assert.ok(bodies(m, roomA).includes('from my session'))
   host.dispose()
 })
 

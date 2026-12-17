@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Fixes from an outside security review (thanks to @neuhaus):
+
+- The homeserver must be HTTPS. A plain `http://` one is refused unless `allowInsecureHttp` is set, which is meant for local test servers only. The data folders stay private (0700), temporary files get random names, and text from people outside `allowedUsers` is no longer copied into prompts when someone replies to it. The README now says that everyone in `allowedUsers` is trusted with the DSH host.
+- `!sessions` and `!workspace` list and switch only the sessions and workspaces that belong to the person in that room. A session that is running in another person's room can't be taken over. Sessions no room has shown (Web chats, jobs, subagents) stay usable from any room.
+- `matrix_send` and the `matrixRooms` service send to and list only the rooms of the session's own person. A session no room has shown acts as the host and reaches every room.
+- Files an agent sends are opened without following a symlink and checked for size on the open file, and an inline image in an answer needs a real image extension and real image bytes. The bot's own login, state, spool, password and recovery key files are never sent.
+- A Space is adopted only from the person who made or administers it, a Space that belongs to someone else is refused, and only rooms added by its owner are joined.
+- The room's encryption is checked before every media upload, so a room that turned encryption on later never gets a plain upload.
+- Received media is held to its real size, names such as `..` are replaced by the event id, a message handled twice overwrites its own file, and files older than 30 days are removed at start.
+
 ## 0.3.3
 
 - Runs on DeepSeek Harness 0.3 as well as 0.2: the supported range now ends below 0.4.0 instead of 0.3.0. Nothing else changed.
