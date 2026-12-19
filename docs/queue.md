@@ -12,7 +12,8 @@
 - A send that fails on a network error is not retried, so an answer sent during a drop is lost. A retry needs the same transaction id, which the SDK's `sendEvent` doesn't take.
 - When a room's owner leaves and others stay, the bot stays too and mirrored turns keep going there; it could leave once the owner is gone.
 - Room upgrades (tombstones) are not followed: the new room gets a new session only when the person invites the bot, and the old session stays bound to the old room.
-- Switching `userId` to another account keeps one `account/` directory: the new account starts from the old one's sync position, and old per-device crypto stores stay on disk.
+- The homeserver is compared as written: a changed spelling (a trailing slash, other letter case) makes a new account directory, a new login and a new device.
+- The spool (`spool/`, requests from `dsh-matrix`) is shared by all accounts: a request still queued when the account is switched goes out from the new account.
 - rare: lobby session placeholder title reads "Matrix-Ana-Matrix room" (prefix and room label both say Matrix); trim one.
 - Anyone can command the bot from any device of an allowed person's account; an option to accept commands only from cross-signed devices would make the bridge safer as a remote control for full-access sessions.
 - rare: the owner remembered for each session and workspace is never forgotten, even after its room is gone.

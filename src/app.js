@@ -1,11 +1,12 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createModelCatalog, createPrincipalTagger, createSpool, readLive, resolveAgent } from '@soffits/dsh-plugin-sdk/channel'
+import { accountDir, accountKey, prepareAccountDir } from './account-dir.js'
 import { COMMANDS, SIGIL, helpText } from './commands.js'
 import { dataDir, name, SERVICE_NAME, spoolDir } from './constants.js'
 import { createEvents } from './events.js'
 import { pruneMedia } from './inbound.js'
-import { checkedHomeserver, connect as realConnect } from './matrix.js'
+import { checkedHomeserver, connect as realConnect, whenStopped } from './matrix.js'
 import { createOperations } from './operations.js'
 import { createOutbound } from './outbound.js'
 import { createPrompts } from './prompts.js'
@@ -49,7 +50,7 @@ export function createBridge(ctx, config, connect) {
   let stopped = Promise.resolve()
   let disposed = false
   let store
-  const storeReady = openState().then((opened) => { store = opened })
+  const storeReady = bindAccount().catch(async () => { store = await openState() })
   const rooms = new Map()
   const modelCatalog = createModelCatalog(ctx)
   const principals = createPrincipalTagger()
@@ -90,7 +91,7 @@ export function createBridge(ctx, config, connect) {
   const isRunning = () => matrix !== undefined
   const getStore = () => store
 
-  const secretPaths = () => [join(dataDir(), 'account'), join(dataDir(), 'state.json'), spoolDir(), String(setting('passwordFile', '')).trim(), String(setting('recoveryKeyFile', '')).trim() || join(dataDir(), 'recovery-key')].filter(Boolean)
+  const secretPaths = () => [join(dataDir(), 'accounts'), join(dataDir(), 'quarantine'), join(dataDir(), 'state.json'), spoolDir(), String(setting('passwordFile', '')).trim(), String(setting('recoveryKeyFile', '')).trim()].filter(Boolean)
   const outbound = createOutbound({ requireMatrix, roomState, reportError, messageOf, secretPaths })
   const { notice, queueOut, sendText } = outbound
   const reactions = createReactions({ ctx, getStore, outbound, isRunning, reportError })
@@ -192,15 +193,27 @@ export function createBridge(ctx, config, connect) {
   }
   if (typeof ctx.provide === 'function') ctx.provide(SERVICE_NAME, service)
 
+  function configuredAccount() {
+    return { homeserver: String(setting('homeserver', '')).trim(), userId: String(setting('userId', '')).trim() }
+  }
+
   function loginSettings() {
-    const homeserver = String(setting('homeserver', '')).trim()
-    const userId = String(setting('userId', '')).trim()
+    const { homeserver, userId } = configuredAccount()
     const passwordFile = String(setting('passwordFile', '')).trim()
     const missing = [!homeserver && 'homeserver', !userId && 'userId', !passwordFile && 'passwordFile'].filter(Boolean)
     if (missing.length > 0) throw new Error(`set ${missing.join(', ')} in the plugin settings`)
     const allowInsecureHttp = setting('allowInsecureHttp', false) === true
-    const recoveryKeyFile = String(setting('recoveryKeyFile', '')).trim() || join(dataDir(), 'recovery-key')
+    const recoveryKeyFile = String(setting('recoveryKeyFile', '')).trim() || join(accountDir(homeserver, userId), 'recovery-key')
     return { homeserver: checkedHomeserver(homeserver, allowInsecureHttp), userId, passwordFile, recoveryKeyFile, deviceName: String(setting('deviceName', 'DSH')), allowInsecureHttp }
+  }
+
+  async function bindAccount() {
+    const login = loginSettings()
+    await whenStopped(join(dataDir(), 'account'))
+    const dir = await prepareAccountDir({ homeserver: login.homeserver, userId: login.userId, customRecoveryKey: String(setting('recoveryKeyFile', '')).trim() !== '', info, warn })
+    const statePath = join(dir, 'state.json')
+    if (store?.path !== statePath) store = await openState(statePath)
+    return { login, dir }
   }
 
   async function startRuntime() {
@@ -214,13 +227,13 @@ export function createBridge(ctx, config, connect) {
     let connection
     try {
       await stopped
+      const { login, dir } = await bindAccount()
       if (store.data.since === undefined) {
         store.data.since = Date.now()
         await store.save()
       }
-      const login = loginSettings()
-      connection = await connect({ dir: join(dataDir(), 'account'), ...login, info, warn })
-      account = login.userId
+      connection = await connect({ dir: join(dir, 'account'), ...login, info, warn })
+      account = accountKey(login.homeserver, login.userId)
       if (disposed) {
         stopped = Promise.resolve(connection.stop()).catch(() => {})
         return
@@ -305,7 +318,8 @@ export function createBridge(ctx, config, connect) {
       await start()
       return
     }
-    if (account !== String(setting('userId', '')).trim()) {
+    const configured = configuredAccount()
+    if (account !== accountKey(configured.homeserver, configured.userId)) {
       await restart('the account changed')
       return
     }

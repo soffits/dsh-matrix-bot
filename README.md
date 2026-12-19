@@ -97,7 +97,7 @@ Agents get the `matrix_send` tool. Other plugins can use the `matrixRooms` servi
 | `enabled` | `true` | Run the bot with this profile |
 | `homeserver`, `userId`, `passwordFile` | | The bot's account; `homeserver` must be HTTPS |
 | `allowInsecureHttp` | `false` | Allow a plain `http://` homeserver, for local test servers only |
-| `recoveryKeyFile` | `$DSH_HOME/matrix/recovery-key` | Where the recovery key is written, and read on a new device |
+| `recoveryKeyFile` | `$DSH_HOME/matrix/accounts/<account>/recovery-key` | Where the recovery key is written, and read on a new device |
 | `deviceName` | `DSH` | Name of the bot's device |
 | `displayName`, `avatar` | | The bot's name and picture; empty keeps them |
 | `spaceName` | the display name | Name of new Spaces |
@@ -110,7 +110,9 @@ Agents get the `matrix_send` tool. Other plugins can use the `matrixRooms` servi
 
 ## Where files live
 
-Everything is under `$DSH_HOME/matrix`, whose directories are 0700 so only the user DSH runs as can read them (the bot's own files are 0600 as well): `account/` holds the login (`session.json`), the sync position and the crypto store; `state.json` maps rooms to sessions and remembers each person's Space; `media/` keeps received files for 30 days; `spool/` carries requests from `dsh-matrix`; `status.json` is the last state. Keep this directory with the DSH home: the crypto store is the bot's identity in encrypted rooms.
+Everything is under `$DSH_HOME/matrix`, whose directories are 0700 so only the user DSH runs as can read them (the bot's own files are 0600 as well): `accounts/<account>/` holds what belongs to one account on one homeserver (`<account>` is a short hash of the two), namely `account/` with the login (`session.json`), the sync position and the crypto store, `state.json`, which maps rooms to sessions and remembers each person's Space, and the default `recovery-key`; `media/` keeps received files for 30 days; `spool/` carries requests from `dsh-matrix`; `quarantine/` holds a store that was set aside (see below); `status.json` is the last state. Keep this directory with the DSH home: the crypto store is the bot's identity in encrypted rooms.
+
+Pointing the bot at another homeserver or user starts a directory of its own, and pointing it back finds the first one as it was. The homeserver counts as written, so a changed spelling (a trailing slash, say) is another account. `spool/` is shared, so wait until it is empty before you switch accounts, or a queued request goes out from the new one. A store left by an older version is moved into the directory of the account named in its `session.json`; if that is not the configured account, it goes to `quarantine/` untouched and the bot logs in afresh. A `recoveryKeyFile` you set is never moved and is used for whichever account is configured, so change it together with the account.
 
 ## Removal
 

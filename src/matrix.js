@@ -236,9 +236,13 @@ export function trackCalls(machine) {
   }
 }
 
+export function whenStopped(dir) {
+  return globalThis[STOPPING].get(dir)
+}
+
 export async function connect(options) {
   const { dir, homeserver, info, warn } = options
-  await globalThis[STOPPING].get(dir)
+  await whenStopped(dir)
   quietSdk(warn)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   await chmod(dir, 0o700)

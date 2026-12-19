@@ -23,6 +23,7 @@ const TOKEN = 'e2e-registration-token'
 const { MatrixClient, RustSdkCryptoStorageProvider, SimpleFsStorageProvider, LogService, LogLevel } = await import('@vector-im/matrix-bot-sdk')
 const { createRequire } = await import('node:module')
 const { StoreType } = createRequire(import.meta.url)('@matrix-org/matrix-sdk-crypto-nodejs')
+const { accountDir } = await import('../src/account-dir.js')
 const { createBridge } = await import('../src/app.js')
 const { connect, trackCalls } = await import('../src/matrix.js')
 const { makeHost, settle, until } = await import('../test/fake.js')
@@ -143,6 +144,7 @@ try {
   await register(base, 'bot', 'bot-password')
   await register(base, 'tester', 'tester-password')
   const botId = `@bot:${SERVER}`
+  const botDir = accountDir(base, botId)
   const passwordFile = join(work, 'secrets', 'password')
   await mkdir(dirname(passwordFile), { recursive: true, mode: 0o700 })
   await writeFile(passwordFile, 'bot-password\n', { mode: 0o600 })
@@ -152,9 +154,9 @@ try {
   await until(() => host.logs.some(([, line]) => /^running as/u.test(line)), 'the bot to run', 3000)
   log(host.logs.find(([, line]) => /^running as/u.test(line))[1])
 
-  const recoveryKeyFile = join(process.env.DSH_HOME, 'matrix', 'recovery-key')
+  const recoveryKeyFile = join(botDir, 'recovery-key')
   assert.equal((await stat(recoveryKeyFile)).mode & 0o777, 0o600)
-  assert.equal((await stat(join(process.env.DSH_HOME, 'matrix', 'account', 'session.json'))).mode & 0o777, 0o600)
+  assert.equal((await stat(join(botDir, 'account', 'session.json'))).mode & 0o777, 0o600)
   const keys = await person.client.doRequest('POST', '/_matrix/client/v3/keys/query', null, { device_keys: { [botId]: [] } })
   assert.ok(keys.master_keys?.[botId], 'the bot has a master key')
   const botDevice = Object.values(keys.device_keys[botId])[0]
@@ -214,7 +216,7 @@ try {
   host.sessionEvent(sessionId, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   log('approval answered with a reaction')
 
-  const deviceId = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'account', 'session.json'), 'utf8')).deviceId
+  const deviceId = JSON.parse(await readFile(join(botDir, 'account', 'session.json'), 'utf8')).deviceId
   host.dispose()
   await settle(500)
   host = startBot(base, botId, passwordFile, person.userId)
@@ -226,7 +228,7 @@ try {
 
   host.dispose()
   await settle(500)
-  await rm(join(process.env.DSH_HOME, 'matrix', 'account'), { recursive: true })
+  await rm(join(botDir, 'account'), { recursive: true })
   host = startBot(base, botId, passwordFile, person.userId)
   await until(() => host.logs.some(([, line]) => /^running as/u.test(line)), 'the bot on a new device', 3000)
   const running = host.logs.find(([, line]) => /^running as/u.test(line))[1]

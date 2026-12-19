@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Each account keeps its files in a directory of its own, `$DSH_HOME/matrix/accounts/<account>/`: the login, the sync position and the crypto store, `state.json` and the default recovery key. Pointing the bot at another homeserver or user used to carry over the old sync position, rooms and recovery key; now it starts clean, and pointing it back finds the first account as it was. A store from before this change is moved in on the first start when its stored login names the configured account, and otherwise moved untouched to `quarantine/` before the bot logs in afresh. A `recoveryKeyFile` you set is not moved. Changing only the homeserver in the settings now reconnects too. Proposed by @iia-arg in #25.
+
 ## 0.4.0
 
 Fixes from an outside security review (thanks to @neuhaus):
