@@ -1,19 +1,28 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { accountDir } from '../src/account-dir.js'
 import { createBridge } from '../src/app.js'
 import { MSC4332_COMMANDS, MSC4391_DESCRIPTION } from '../src/constants.js'
 import { BOT, makeHost, makeMatrix, OTHER, settle, STRANGER, TESTER, until } from './fake.js'
 
+const HOMESERVER = 'https://hs.example'
+const stateFileOf = (homeserver, userId) => join(accountDir(homeserver, userId), 'state.json')
+const stateFile = () => stateFileOf(HOMESERVER, BOT)
+
 async function start({ keepState = false, ...options } = {}) {
-  if (!keepState) await rm(join(process.env.DSH_HOME, 'matrix', 'state.json'), { force: true })
+  if (!keepState) await rm(stateFile(), { force: true })
   const host = makeHost(options)
   const m = makeMatrix()
-  createBridge(host.ctx, host.config, m.connect)
+  const connections = []
+  createBridge(host.ctx, host.config, async (connection) => {
+    connections.push(connection)
+    return m.matrix
+  })
   await until(() => m.handlers() !== undefined, 'the connection')
   await settle(20)
-  return { host, m }
+  return { host, m, connections }
 }
 
 async function firstContact(m, roomId = '!dm:hs.example') {
@@ -158,7 +167,7 @@ test('strangers are ignored and their invites turned down; allowed people only c
   assert.equal(host.prompts.length, 0)
   await m.invite('!spam:elsewhere.example', STRANGER)
   await until(() => m.left.includes('!spam:elsewhere.example'), 'the invite turned down')
-  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  const state = JSON.parse(await readFile(stateFile(), 'utf8'))
   assert.ok(state.pending[STRANGER])
   host.dispose()
 })
@@ -283,7 +292,7 @@ test('a Space the inviter does not administer is not adopted and the bot leaves'
   const { host, m } = await start()
   await m.invite('!space:hs.example', OTHER, { space: true, creator: TESTER, powerLevels: { users: { [TESTER]: 100, [OTHER]: 0 }, state_default: 50 } })
   await until(() => m.left.includes('!space:hs.example'), 'the bot to leave')
-  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  const state = JSON.parse(await readFile(stateFile(), 'utf8'))
   assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
   assert.equal(m.created.length, 0)
   host.dispose()
@@ -295,7 +304,7 @@ test('a Space already adopted for one person cannot be adopted for another', asy
   await until(() => m.created.some((entry) => entry.options.name === 'Bot'), 'the lobby in the adopted Space')
   await m.invite('!space:hs.example', OTHER, { space: true, creator: OTHER, powerLevels: { users: { [OTHER]: 100, [BOT]: 100 }, state_default: 50 } })
   await settle(50)
-  const state = JSON.parse(await readFile(join(process.env.DSH_HOME, 'matrix', 'state.json'), 'utf8'))
+  const state = JSON.parse(await readFile(stateFile(), 'utf8'))
   assert.ok(state.people[TESTER].spaces.includes('!space:hs.example'))
   assert.ok(!state.people[OTHER]?.spaces?.includes('!space:hs.example'))
   assert.ok(!m.left.includes('!space:hs.example'))
@@ -375,11 +384,13 @@ test('the bot never sends its own state and inline images must be real images', 
   assert.ok(messages(m, roomId).some((event) => event.content.msgtype === 'm.file' && event.content.body === 'report.txt'))
   await host.service().send({ to: roomId, files: [outside], from: { sessionId } })
   assert.ok(messages(m, roomId).some((event) => event.content.body === 'secret.png'))
-  const stateFile = join(process.env.DSH_HOME, 'matrix', 'state.json')
   const stateLink = join(workspace, 'state-link.json')
-  await symlink(stateFile, stateLink)
-  await assert.rejects(host.service().send({ to: roomId, files: [stateFile], from: { sessionId } }), /never sent/u)
+  await symlink(stateFile(), stateLink)
+  await assert.rejects(host.service().send({ to: roomId, files: [stateFile()], from: { sessionId } }), /never sent/u)
   await assert.rejects(host.service().send({ to: roomId, files: [stateLink], from: { sessionId } }), /never sent/u)
+  const recoveryKey = join(accountDir(HOMESERVER, BOT), 'recovery-key')
+  await writeFile(recoveryKey, 'key')
+  await assert.rejects(host.service().send({ to: roomId, files: [recoveryKey], from: { sessionId } }), /never sent/u)
   runTurn(host, sessionId, 1, { requestId, answer: `![a](${outside})\n![b](${fake})\n![c](${png})` })
   await until(() => messages(m, roomId).some((event) => event.content.msgtype === 'm.image' && event.content.body === 'chart.png'), 'the inline image')
   await settle(30)
@@ -442,5 +453,60 @@ test('room sessions are titled Matrix-<person>-<task>', async () => {
   await until(() => title() === 'Weekend plans', 'the generated title')
   host.sessionEvent(sessionId, 'session/title', { source: { kind: 'generated' } })
   await until(() => title() === 'Matrix-Tester-Weekend plans', 'the title in the room format')
+  host.dispose()
+})
+
+test('the login, the state and the default recovery key live in a directory of the configured account', async () => {
+  const { host, m, connections } = await start()
+  const roomId = await firstContact(m)
+  const dir = accountDir(HOMESERVER, BOT)
+  assert.equal(connections.length, 1)
+  assert.equal(connections[0].dir, join(dir, 'account'))
+  assert.equal(connections[0].recoveryKeyFile, join(dir, 'recovery-key'))
+  assert.ok(JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')).rooms[roomId])
+  host.dispose()
+})
+
+test('a recovery key file from the settings is used as it is', async () => {
+  const recoveryKeyFile = join(process.env.DSH_HOME, 'elsewhere', 'key')
+  const { host, connections } = await start({ config: { recoveryKeyFile } })
+  assert.equal(connections[0].recoveryKeyFile, recoveryKeyFile)
+  host.dispose()
+})
+
+test('a store from before the account directories is moved in at start, keeping its state', async () => {
+  const base = join(process.env.DSH_HOME, 'matrix')
+  await rm(join(base, 'accounts'), { recursive: true, force: true })
+  await mkdir(join(base, 'account'), { recursive: true })
+  await writeFile(join(base, 'account', 'session.json'), JSON.stringify({ homeserver: HOMESERVER, account: BOT, accessToken: 't', deviceId: 'OLD' }))
+  await writeFile(join(base, 'state.json'), JSON.stringify({ version: 1, since: 1, rooms: { '!old:hs.example': { owner: TESTER, sessionId: 'session-old' } } }))
+  const { host, connections } = await start({ keepState: true })
+  const dir = accountDir(HOMESERVER, BOT)
+  assert.equal(JSON.parse(await readFile(join(dir, 'account', 'session.json'), 'utf8')).deviceId, 'OLD')
+  assert.equal(JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')).rooms['!old:hs.example'].sessionId, 'session-old')
+  assert.equal(connections[0].dir, join(dir, 'account'))
+  assert.deepEqual((await host.service().rooms()).map((room) => room.roomId), ['!old:hs.example'])
+  host.dispose()
+})
+
+test('switching the homeserver or the user in the settings reconnects with the rooms and login of that account, and back again', async () => {
+  const { host, m, connections } = await start()
+  const roomId = await firstContact(m)
+  const other = { homeserver: 'https://other.example', userId: '@bot:other.example' }
+  const switchTo = async (homeserver, userId, count) => {
+    host.config.homeserver.value = homeserver
+    host.config.userId.value = userId
+    await Promise.all(host.emit('settings/document-updated', 'matrix-bot'))
+    await until(() => connections.length === count, 'the new connection')
+    await settle(20)
+  }
+  await switchTo(other.homeserver, other.userId, 2)
+  assert.equal(connections[1].dir, join(accountDir(other.homeserver, other.userId), 'account'))
+  assert.deepEqual(await host.service().rooms(), [])
+  await switchTo(HOMESERVER, other.userId, 3)
+  assert.equal(connections[2].dir, join(accountDir(HOMESERVER, other.userId), 'account'))
+  await switchTo(HOMESERVER, BOT, 4)
+  assert.equal(connections[3].dir, connections[0].dir)
+  assert.deepEqual((await host.service().rooms()).map((room) => room.roomId), [roomId])
   host.dispose()
 })
