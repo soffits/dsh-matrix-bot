@@ -34,6 +34,7 @@
 - A room inside a person's Space is one of that person's sessions: only that person's messages count there, others are ignored. A room the person creates in their Space is joined when it appears as a child (`m.space.child`) from that person, or when they invite the bot; `new` makes one from any client. A Space already belonging to one person is never adopted for another.
 - One person's room claims and Space adoptions run one at a time: an invite and the message already waiting in that room both claim it, and side by side they made two Spaces.
 - Any other room an allowed person invites the bot to (a direct chat or not) becomes that person's room and is added to their Space.
+- A room's session is titled `Matrix-<person>-<room>` with the conversation's name behind it, asked from DSH's title provider once (the shared SDK logic), so the sidebar shows where a session lives and what it is about; a renamed room changes only the room part.
 - One room is one session; the room → session map lives in `state.json`. Sessions and workspaces remember the room owner that first used them; `!sessions` never lists or binds another person's session or workspace.
 - A session that belongs to one person (it was shown in their room) sends and lists only that person's rooms; sessions no room ever showed (Web, jobs, subagents) belong to the host and reach every room. `from` is given by the caller, so this keeps agents in their lane; it is no boundary against code running as the DSH user.
 
