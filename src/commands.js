@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import { COMMAND_PREFIXES, MSC4332_COMMAND, MSC4391_COMMAND } from './constants.js'
 import { CONTROL_HANDLERS, liveAgent, pick, sessionOf } from './controls.js'
-import { controllerOf, listWorkspaces, recentAssistantTexts, sessionsInWorkspace, subagentsText } from '@soffits/dsh-plugin-sdk/channel'
+import { chatName, controllerOf, listWorkspaces, recentAssistantTexts, sessionsInWorkspace, subagentsText } from '@soffits/dsh-plugin-sdk/channel'
 import { clearRoomInbox, sessionTitle } from './sessions.js'
 import { clip } from './text.js'
 import { roomTitle } from './titles.js'
@@ -343,13 +343,13 @@ const HANDLERS = {
       await bridge.notice(roomId, `✏️ Room renamed to "${name}".`)
       return
     }
-    const record = bridge.store().room(roomId)
-    const title = roomTitle(record?.person ?? name, name)
+    const person = bridge.store().room(roomId)?.person
     const service = bridge.ctx.get('sessionTitle')
     const session = (await bridge.ensureAgent(roomId)).session
-    if (service !== undefined) service.rename(session, title)
+    let title = roomTitle(person, name, chatName(session.snapshotEvents()))
+    if (service !== undefined) title = service.rename(session, title).title
     else await controllerOf(bridge.ctx)?.rename?.({ sessionId, title })
-    await bridge.store().describeRoom(roomId, { placeholderTitle: title })
+    await bridge.store().describeRoom(roomId, { placeholderTitle: title, titleBase: roomTitle(person, name) })
     await bridge.notice(roomId, `✏️ Session renamed to "${title}".`)
   },
 

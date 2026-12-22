@@ -441,18 +441,25 @@ test('a session can send and list rooms only for its own person', async () => {
   host.dispose()
 })
 
-test('room sessions are titled Matrix-<person>-<task>', async () => {
+test('room sessions are titled Matrix-<person>-<room>-<name>, named once', async () => {
   const { host, m } = await start()
   const roomId = await firstContact(m)
   await m.message(roomId, 'plan the weekend')
   const { sessionId } = host.prompts[0]
   const title = () => host.services.sessionTitle.get(host.agents.get(sessionId).session)?.title
   assert.equal(title(), 'Matrix-Tester-Matrix room')
-  host.agents.get(sessionId).session.append('user/message', { source: { kind: 'user' } })
+  const { session } = host.agents.get(sessionId)
+  session.append('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'plan the weekend' }] })
+  session.append('request/header', { header: {} })
   host.sessionEvent(sessionId, 'request/header', {})
   await until(() => title() === 'Weekend plans', 'the generated title')
-  host.sessionEvent(sessionId, 'session/title', { source: { kind: 'generated' } })
-  await until(() => title() === 'Matrix-Tester-Weekend plans', 'the title in the room format')
+  host.sessionEvent(sessionId, 'session/title', { source: { kind: 'provider' } })
+  await until(() => title() === 'Matrix-Tester-Matrix room-Weekend plans', 'the title in the room format')
+  await m.message(roomId, '!rename Ops-2')
+  await until(() => title() === 'Matrix-Tester-Ops-2-Weekend plans', 'the renamed room in the title')
+  host.sessionEvent(sessionId, 'request/header', {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(host.services.sessionTitle.refreshed, [sessionId])
   host.dispose()
 })
 

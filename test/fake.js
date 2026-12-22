@@ -170,6 +170,7 @@ export function makeAgent(sessionId, cwd, hostPreSteps = () => []) {
       header: { cwd },
       nextGeneratedTitle: 'Weekend plans',
       snapshotEvents: () => events,
+      requestHeader: () => events.findLast((event) => event.type === 'request/header')?.data.header,
       append: (type, data) => events.push({ type, data, seq: events.length + 1 }),
     },
     inbox: {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- A room's session title now carries the conversation's name behind the room: `Matrix-<person>-<room>-<name>`. DSH's title provider names it once, at the first model request after a typed message (by default on the chat's own model). Renaming the room, with `!rename` or in the client, changes only the room part. Without a title provider the title stays `Matrix-<person>-<room>`.
+- Needs `@soffits/dsh-plugin-sdk` 0.4.0.
+
 ## 0.5.0
 
 - Each account keeps its files in a directory of its own, `$DSH_HOME/matrix/accounts/<account>/`: the login, the sync position and the crypto store, `state.json` and the default recovery key. Pointing the bot at another homeserver or user used to carry over the old sync position, rooms and recovery key; now it starts clean, and pointing it back finds the first account as it was. A store from before this change is moved in on the first start when its stored login names the configured account, and otherwise moved untouched to `quarantine/` before the bot logs in afresh. A `recoveryKeyFile` you set is not moved. Changing only the homeserver in the settings now reconnects too. Proposed by @iia-arg in #25.

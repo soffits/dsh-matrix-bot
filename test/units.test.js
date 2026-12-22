@@ -287,21 +287,11 @@ test('a session belongs to the room owner and cannot be bound by another person'
   assert.deepEqual(reopened.workspaceOwners('/work/a'), ['@a:x'])
 })
 
-test('room session titles keep the Matrix-<person>-<task> form', async () => {
-  const { roomTitle, syncTitle, taskOf } = await import('../src/titles.js')
-  assert.equal(roomTitle('Alex', 'Plan the trip'), 'Matrix-Alex-Plan the trip')
-  assert.equal(taskOf('Matrix-Alex-Plan the trip', ['Alex']), 'Plan the trip')
-  const events = []
-  const service = {
-    get: () => events.filter((event) => event.type === 'session/title').at(-1)?.data,
-    rename: (_session, title) => events.push({ type: 'session/title', data: { title, source: { kind: 'user' }, messageSeqs: [] } }),
-  }
-  const session = { id: 's', snapshotEvents: () => events, append: (type, data) => events.push({ type, data }) }
-  const placeholder = syncTitle({ service, session, person: 'Alex', placeholder: 'Lobby', previous: undefined })
-  assert.equal(placeholder, 'Matrix-Alex-Lobby')
-  events.push({ type: 'session/title', data: { title: 'Printer repair', source: { kind: 'provider' }, messageSeqs: [3] } })
-  syncTitle({ service, session, person: 'Alex', placeholder: 'Lobby', previous: placeholder })
-  assert.equal(service.get().title, 'Matrix-Alex-Printer repair')
+test('a room title says where it is: "Matrix-<person>-<room>", then the name', async () => {
+  const { roomTitle } = await import('../src/titles.js')
+  assert.equal(roomTitle('Alex', 'Lobby'), 'Matrix-Alex-Lobby')
+  assert.equal(roomTitle('Alex', 'Lobby', 'Printer repair'), 'Matrix-Alex-Lobby-Printer repair')
+  assert.equal(roomTitle(undefined, ''), 'Matrix-Matrix room')
 })
 
 test('the crypto store closes only after the calls running in it end, and takes no new ones', async () => {
