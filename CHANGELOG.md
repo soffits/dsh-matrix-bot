@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Runs on DSH 0.4 as well as 0.3. The workspace lists read each workspace's folder the way DSH 0.4 stores it.
+- Needs `@soffits/dsh-plugin-sdk` 0.7.0.
+
 ## 0.6.0
 
 - A room's session title now carries the conversation's name behind the room: `Matrix-<person>-<room>-<name>`. DSH's title provider names it once, at the first model request after a typed message (by default on the chat's own model). Renaming the room, with `!rename` or in the client, changes only the room part. Without a title provider the title stays `Matrix-<person>-<room>`.
